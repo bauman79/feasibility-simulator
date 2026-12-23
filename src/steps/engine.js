@@ -1,0 +1,138 @@
+// 단계별 화면의 계산. 화면과 무관한 순수 함수만 둔다. 금액 단위는 만원, 면적은 ㎡, 기간은 분기.
+export const U = ['주거', '상가', '업무', '숙박'];
+export const sum = a => a.reduce((s, x) => s + x, 0);
+const at = (o, k) => k.split('.').reduce((x, p) => x?.[p], o);
+// 프로젝트에서 직접 고친 값이 있으면 그 값, 없으면 기준값.
+export const val = (s, k) => s.ov[k] ?? at(s.std, k);
+export const zoneOf = s => s.std.zones[s.zone];
+export const farOf = s => s.far ?? zoneOf(s).far;
+
+// 공사비(만원)가 요율표 구간 사이면 직선보간한다.
+export function feeRate(table, cost) {
+  const x = cost / 1e4;                                  // 억원
+  if (x <= table[0][0]) return table[0][1];
+  for (let i = 1; i < table.length; i++) if (x <= table[i][0]) { const [a, p] = table[i - 1], [b, q] = table[i]; return p + (q - p) * (x - a) / (b - a); }
+  return table.at(-1)[1];
+}
+export const parkPer = s => { const a = val(s, 'unit'); return val(s, a <= 30 ? 'park.h30' : a <= 60 ? 'park.h60' : 'park.h'); };
+// 과밀부담금(시행령 별표 2 제1호가목): 업무·판매가 주용도인 신축. A 연면적, P 주차장, M 기준면적
+export function crowding(s, c) {
+  const v = k => val(s, 'chg.' + k), { A, P, M } = c.crowd, unit = v('stdCrowd') / 1e4, free = v('crowdFree');
+  if (P + free > M) return Math.max(0, A - P - free) * unit * v('crowdR') / 100;
+  return ((M - P - free) * v('crowdLo') + Math.max(0, A - M) * v('crowdR')) / 100 * unit;
+}
+
+// 용도 비율로 층을 자동으로 채운다. 아래층부터 상가, 업무, 숙박, 주거 순서.
+export function autoFloors(s) {
+  const gfa = s.area * farOf(s) / 100, foot = s.area * zoneOf(s).bcr / 100 * val(s, 'footR') / 100, out = [];
+  if (!(gfa > 0) || !(foot > 0)) return out;
+  let f = 1, room = foot;
+  for (const u of [1, 2, 3, 0]) {
+    let g = gfa * s.w[u] / 100;
+    while (g > 0.01) {
+      const a = Math.min(g, room);
+      out.push({ f, u, g: a }); g -= a; room -= a;
+      if (room < 0.01) { f++; room = foot; }
+    }
+  }
+  return out;
+}
+export const priceKey = r => `${r.f}-${r.u}`;
+export function floorFactor(std, r) {
+  if (r.u !== 1) return 1;
+  return (r.f < 0 ? std.shopF.b : r.f === 1 ? 100 : r.f === 2 ? std.shopF.f2 : r.f === 3 ? std.shopF.f3 : std.shopF.f4) / 100;
+}
+
+// ── 부담금: 규모와 용도로 의무 여부를 정하고 금액을 낸다. status: must 의무 · may 확인 필요 · no 해당 없음 ──
+export const CHARGES = [
+  { id: 'build', nm: '건물 취득세', law: '지방세법 제11조', st: () => ['must', '신축 건물은 모두 냅니다'], amt: (c, s) => (c.con + c.design + c.superv) * val(s, 'tax.build') / 100 },
+  { id: 'sewer', nm: '하수도 원인자부담금', law: '하수도법 제61조', st: c => c.sewage >= 10 ? ['must', '하루 오수가 10㎥ 이상입니다'] : ['no', '하루 오수가 10㎥ 미만입니다'], amt: (c, s) => c.sewage * val(s, 'chg.sewer') / 1e4 },
+  { id: 'water', nm: '상수도 원인자부담금', law: '수도법 제71조', st: () => ['must', '신축 급수공사가 필요합니다'], amt: (c, s) => c.tot * val(s, 'chg.water') / 1e4 },
+  { id: 'trans', nm: '광역교통시설부담금', law: '광역교통법 제11조', st: c => c.units >= 20 ? ['must', '주택이 20세대 이상입니다'] : ['no', '주택이 20세대 미만입니다'], amt: (c, s) => c.gfaU[0] * val(s, 'chg.stdHouse') / 1e4 * val(s, 'chg.transR') / 100 * (1 - val(s, 'chg.transCut') / 100) },
+  { id: 'school', nm: '학교용지부담금', law: '학교용지법 제5조', st: (c, s) => !s.sm[0] || !c.units ? ['no', '분양하는 주택이 없습니다'] : c.units >= 300 ? ['must', '분양 주택이 300세대 이상입니다'] : ['no', '300세대 미만입니다'], amt: (c, s) => c.revFull[0] * val(s, 'chg.schoolR') / 100 },
+  { id: 'crowd', nm: '과밀부담금', law: '수도권정비계획법 제12조', st: c => c.crowd.A >= c.crowd.M ? ['must', `업무·판매가 주용도이고 연면적이 ${c.crowd.M.toLocaleString('ko-KR')}㎡ 이상입니다`] : ['no', '업무·판매가 주용도인 대형 건물이 아닙니다'], amt: (c, s) => (c.crowd.A >= c.crowd.M ? crowding(s, c) : 0) },
+  { id: 'art', nm: '미술작품 설치', law: '문화예술진흥법 제9조', st: c => c.gfa + c.bs >= 10000 ? ['must', '주차장을 뺀 연면적이 1만㎡ 이상입니다'] : ['no', '주차장을 뺀 연면적이 1만㎡ 미만입니다'], amt: (c, s) => { const n = c.gfa + c.bs - c.allU[0], v = k => val(s, 'chg.' + k); return (c.allU[0] * v('artH') + Math.min(n, 20000) * v('artN') + Math.max(0, n - 20000) * v('artN2')) / 100 * v('stdCrowd') / 1e4; } },
+  { id: 'heat', nm: '지역난방 시설분담금', law: '집단에너지사업법 제18조', st: () => ['may', '지역난방 공급지역이면 고르세요'], amt: (c, s) => c.gfa * val(s, 'chg.heat') / 1e4 },
+  { id: 'gas', nm: '도시가스 시설분담금', law: '도시가스사업법 제19조의2', st: () => ['may', '도시가스를 쓰면 고르세요'], amt: (c, s) => c.gfa * val(s, 'chg.gas') / 1e4 },
+  { id: 'dev', nm: '개발부담금', law: '개발이익환수법 제5조', st: () => ['may', '지목변경이 따르는 개발이면 확인하세요. 금액은 직접 넣습니다'], amt: () => 0 },
+];
+export const SALE_IN = [0.1, 0.6, 0.3];                  // 계약금·중도금·잔금
+
+export function calc(s, m = {}) {
+  const v = k => val(s, k), std = s.std, P = m.price ?? 1, L = m.land ?? 1, K = m.con ?? 1;
+  // 면적
+  const rows = (s.fl || autoFloors(s)).map(r => {
+    const base = v(`${s.sm[r.u] ? 'sp' : 'rp'}.${r.u}`), auto = base * floorFactor(std, r), ex = r.g * v(`eff.${r.u}`) / 100;
+    return { ...r, ex, auto, price: s.fp[`${s.sm[r.u] ? 's' : 'r'}${priceKey(r)}`] ?? auto };
+  });
+  const by = f => U.map((_, u) => sum(rows.filter(r => r.u === u).map(f)));
+  const gfaU = by(r => (r.f > 0 ? r.g : 0)), bsU = by(r => (r.f < 0 ? r.g : 0)), allU = gfaU.map((x, u) => x + bsU[u]), exU = by(r => r.ex);
+  const gfa = sum(gfaU), bs = sum(bsU), far = s.area ? gfa / s.area * 100 : 0;
+  const units = v('unit') ? Math.floor(exU[0] / v('unit') + 1e-9) : 0;
+  const legalU = [units ? Math.max(units * parkPer(s), v('park.hm2') ? exU[0] / v('park.hm2') : 0) : 0, ...[1, 2, 3].map(u => (v(`park.${u}`) ? allU[u] / v(`park.${u}`) : 0))];
+  const legal = Math.ceil(sum(legalU) - 1e-9), cars = s.ov.cars ?? Math.ceil(sum(legalU) * v('pk') / 100 - 1e-9), ug = cars * v('car'), tot = gfa + bs + ug;
+  // 사업비
+  const land = s.area * s.land * L, tax = land * v('tax.land') / 100;
+  const conU = gfaU.map((x, u) => x * v(`cu.${u}`) * K), conB = (ug + bs) * v('cb') * K, con = sum(conU) + conB;
+  const designR = s.ov.designR ?? feeRate(std.design.map(r => [r[0], r[1 + v('grade')]]), con), supervR = s.ov.supervR ?? feeRate(std.superv, con);
+  const design = con * designR / 100, superv = con * supervR / 100, cont = con * v('cont') / 100, pm = con * v('pm') / 100;
+  const sr = Math.max(0, Math.min(100, m.sr ?? v('sr'))) / 100;
+  const revFull = by(r => (s.sm[r.u] ? r.ex * r.price * P : 0)), saleU = revFull.map(x => x * sr), sale = sum(saleU), sell = sale * v('sell') / 100;
+  const sewage = sum(allU.map((x, u) => x * v(`chg.sew.${u}`))) / 1000;
+  const off = allU[1] + allU[2], main = off > Math.max(allU[0], allU[3]), crowd = { A: main ? tot : 0, P: ug, M: allU[1] > allU[2] ? v('chg.crowdMinS') : v('chg.crowdMinO') };
+  const c = { rows, gfaU, bsU, allU, exU, gfa, bs, far, units, legalU, legal, cars, ug, tot, land, tax, conU, conB, con, designR, supervR, design, superv, cont, pm, revFull, saleU, sale, sell, sewage, crowd };
+  c.charges = CHARGES.map(d => {
+    const [st, why] = d.st(c, s), o = s.ch[d.id] || {}, on = o.on ?? st === 'must', auto = Math.max(0, d.amt(c, s)) || 0;
+    return { ...d, st, why, on, auto, val: on ? o.amt ?? auto : 0, edited: o.amt != null };
+  });
+  const chg = sum(c.charges.map(x => x.val)), chgEnd = c.charges[0].val, chgMid = chg - chgEnd;
+  // 임대
+  const grossU = by(r => (s.sm[r.u] ? 0 : r.ex * r.price * P * 12)), gross = sum(grossU), egi = gross * (1 - v('vac') / 100), opex = egi * v('opex') / 100;
+  const holdR = tot ? sum(allU.map((x, u) => (s.sm[u] ? 0 : x))) / (gfa + bs || 1) : 0;
+  const ptax = gross ? holdR * (con * v('tax.baseB') / 100 * v('tax.holdB') / 100 + land * v('tax.baseL') / 100 * v('tax.holdL') / 100) : 0;
+  const noi = (egi - opex - ptax) * (m.noi ?? 1), cost1 = egi - noi, cap = Math.max(0, v('cap') + (m.cap || 0)) / 100, value = cap ? Math.max(0, noi) / cap : 0, dep = gross / 12 * v('dep');
+  // 자금
+  const base = land + tax + con + design + superv + cont + pm + chg + sell, own = base * v('eq') / 100, fee = (base - own) * v('fee') / 100;
+  const pre = Math.round(v('pre') / 3), n = Math.max(1, Math.round((v('mon') + (m.mon || 0)) / 3)), T0 = pre + n, H = gross > 0 ? Math.round(v('hold')) : 0, T = T0 + 4 * H;
+  const rate = (v('rate') + (m.rate || 0)) / 400, grow = v('grow') / 100, per = Math.max(1, Math.round(v('growY')));
+  let D = 0, C = 0, E = own, fin = 0, peak = 0;
+  const flow = [];
+  for (let t = 0; t <= T; t++) {
+    const b = t > pre && t <= T0, op = t > T0, yr = op ? Math.floor((t - T0 - 1) / 4) : 0, g = (1 + grow) ** Math.floor(yr / per);
+    const saleIn = sale * ((t === pre ? SALE_IN[0] : 0) + (b ? SALE_IN[1] / n : 0) + (t === T0 ? SALE_IN[2] : 0));
+    const rentIn = op ? egi / 4 * g : 0, rentOut = op ? cost1 / 4 * g : 0;
+    const depIn = (H && t === T0 ? dep : 0) - (H && t === T ? dep : 0), exit = t === T ? value * (H ? (1 + grow) ** Math.floor(H / per) : 1) : 0;
+    const dev = (t ? 0 : land + tax) + (t <= pre ? design / (pre + 1) : 0) + (b ? (con + superv + cont) / n : 0) + (t <= T0 ? pm / (T0 + 1) : 0) + (t === pre ? chgMid : 0) + (t === T0 ? chgEnd : 0) + saleIn * v('sell') / 100;
+    const inn = saleIn + rentIn + exit + Math.max(0, depIn), out = dev + rentOut + Math.max(0, -depIn);
+    const int = D * rate, f = t === pre ? fee : 0, X = out + int + f - inn;
+    if (t <= T0) fin += int + f;
+    const fc = Math.min(C, Math.max(X, 0)), e = Math.min(E, Math.max(X, 0) - fc), pay = Math.min(D, Math.max(-X, 0));
+    D += Math.max(X, 0) - fc - e - pay; C += Math.max(-X, 0) - pay - fc; E -= e;
+    peak = Math.max(peak, D);
+    const dist = t === T ? C - D : t >= T0 && D < 1e-6 ? C : 0;
+    if (t === T || dist > 0) C = 0;
+    flow.push({ t, saleIn, rentIn, depIn, exit, dev, rentOut, inn, out, int, fee: f, net: inn - out, eq: e, debt: D, cash: C, dist, ecf: dist - e });
+  }
+  const cost = base + fin, all = sale + value, profit = all - cost, dr = v('dr') / 100;
+  const pv = k => sum(flow.map(x => x[k] / (1 + dr) ** (x.t / 4))), pvB = pv('inn'), pvC = pv('out');
+  const irr = irrY(flow.map(x => x.net)), eirr = irrY(flow.map(x => x.ecf));
+  return { ...c, chg, chgMid, chgEnd, grossU, gross, egi, opex, holdR, ptax, noi, cost1, value, dep, base, own, fee, fin, cost, all, profit, mg: cost ? profit / cost * 100 : 0, npv: pvB - pvC, bc: pvC ? pvB / pvC : 0, pvB, pvC, irr, eirr, peak, pre, n, T0, T, H, flow };
+}
+// 분기 현금흐름의 연 환산 내부수익률(%)
+export function irrY(cf) {
+  if (!cf.some(x => x > 1e-9) || !cf.some(x => x < -1e-9)) return null;
+  const f = r => cf.reduce((a, x, t) => a + x / (1 + r) ** t, 0);
+  let lo = -0.5, hi = 1;
+  if (f(lo) * f(hi) > 0) return null;
+  for (let i = 0; i < 70; i++) { const z = (lo + hi) / 2; if (f(lo) * f(z) <= 0) hi = z; else lo = z; }
+  return ((1 + lo) ** 4 - 1) * 100;
+}
+// 다른 조건은 그대로 두고 이익률이 goal%가 되는 값
+export function solve(s, k, goal, lo, hi) {
+  const h = x => calc(s, { [k]: x }).mg - goal;
+  const a = h(lo), b = h(hi);
+  if (a * b > 0) return null;
+  for (let i = 0; i < 45; i++) { const z = (lo + hi) / 2; if ((h(z) > 0) === (b > 0)) hi = z; else lo = z; }
+  return (lo + hi) / 2;
+}
+export const verdict = (s, c) => c.mg < 0 ? 'hard' : c.mg >= val(s, 'goal') && c.npv >= 0 ? 'good' : 'maybe';

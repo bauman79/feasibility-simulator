@@ -1,23 +1,6 @@
 import React, { useState, useMemo, useReducer, useCallback, useEffect, useRef } from "react";
-import { initializeApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut as fbSignOut, onAuthStateChanged } from "firebase/auth";
-import { getFirestore, doc, setDoc, getDoc, collection, getDocs, deleteDoc, serverTimestamp } from "firebase/firestore";
-
-// ═══════════════════════════════════════════════════════
-// § 0. Firebase 초기화
-// ═══════════════════════════════════════════════════════
-const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID,
-};
-
-const firebaseApp = initializeApp(firebaseConfig);
-const auth = getAuth(firebaseApp);
-const db = getFirestore(firebaseApp);
+import { doc, setDoc, getDoc, collection, getDocs, deleteDoc, serverTimestamp } from "firebase/firestore";
+import { db, onUser, signIn as fbSignIn, signOut as fbSignOut } from "./firebase";
 
 // ═══════════════════════════════════════════════════════
 // § 0-A. PWA 서비스워커 등록
@@ -35,30 +18,10 @@ function useAuth(){
   const[user,setUser]=useState(null);
   const[loading,setLoading]=useState(true);
 
-  useEffect(()=>{
-    const unsubscribe=onAuthStateChanged(auth,u=>{
-      setUser(u?{
-        name: u.displayName,
-        email: u.email,
-        photo: u.photoURL,
-        uid: u.uid,
-      }:null);
-      setLoading(false);
-    });
-    return unsubscribe;
-  },[]);
+  useEffect(()=>onUser(u=>{ setUser(u); setLoading(false); }),[]);
 
-  const signIn=async()=>{
-    try{
-      const provider=new GoogleAuthProvider();
-      provider.setCustomParameters({prompt:"select_account"});
-      await signInWithPopup(auth,provider);
-    }catch(e){ console.error("로그인 실패:",e); }
-  };
-
-  const signOut=async()=>{
-    try{ await fbSignOut(auth); }catch(e){ console.error("로그아웃 실패:",e); }
-  };
+  const signIn=async()=>{ try{ await fbSignIn(); }catch(e){ console.error("로그인 실패:",e); } };
+  const signOut=async()=>{ try{ await fbSignOut(); }catch(e){ console.error("로그아웃 실패:",e); } };
 
   return{user,loading,signIn,signOut};
 }

@@ -1,0 +1,157 @@
+import ExcelJS from 'exceljs';
+import { U, calc, val, zoneOf, farOf, parkPer, SALE_IN } from './engine.js';
+import { floorNm } from './fmt.js';
+
+// 산식 연동 엑셀. 셀마다 이름을 붙이고 산식의 {이름}을 실제 주소로 바꾼다.
+// 붉은 글씨는 고쳐도 되는 입력값이고, 나머지는 산식이다. 금액은 만원.
+const FONT = '맑은 고딕', W = '#,##0', P2 = '#,##0.00', LINE = { style: 'thin', color: { argb: 'FFBFBFBF' } };
+export async function build(s) {
+  const c = calc(s), v = k => val(s, k), wb = new ExcelJS.Workbook(), R = {}, late = [];
+  wb.calcProperties.fullCalcOnLoad = true;
+  const sheet = (n, w) => { const x = wb.addWorksheet(n, { views: [{ showGridLines: false }], pageSetup: { paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } }); x.columns = w.map(width => ({ width })); return x; };
+  // {f: 산식, r: 앱에서 계산한 값}. 산식은 모든 주소가 정해진 뒤 채운다.
+  const put = (x, a, y, o = {}) => {
+    const e = x.getCell(a), isF = y && typeof y === 'object';
+    if (isF) late.push([e, y]); else e.value = y;
+    e.font = { name: FONT, size: 10, bold: !!o.b, color: { argb: o.in ? 'FFC00000' : 'FF111111' } };
+    if (o.fmt) e.numFmt = o.fmt;
+    e.alignment = { vertical: 'middle', horizontal: o.al || (isF || typeof y === 'number' ? 'right' : 'left'), wrapText: !!o.wrap };
+    if (o.line !== false) e.border = { bottom: LINE };
+    if (o.key) R[o.key] = `'${x.name}'!${a.replace(/([A-Z]+)(\d+)/, '$$$1$$$2')}`;
+    return e;
+  };
+  const title = (x, t, n) => { put(x, 'A1', t, { b: 1, line: false }).font = { name: FONT, size: 15, bold: true }; if (n) put(x, 'A2', n, { line: false }).font = { name: FONT, size: 9, color: { argb: 'FF666666' } }; };
+  const head = (x, r, arr) => arr.forEach((t, i) => { const e = put(x, x.getCell(r, i + 1).address, t, { b: 1, al: i ? 'center' : 'left' }); e.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFEFEB' } }; e.border = { top: { style: 'medium' }, bottom: LINE }; });
+  const at = r => Object.fromEntries('ABCDEFGHIJKLMNOPQR'.split('').map(l => [l, l + r]));
+  const F = (f, r) => ({ f, r });
+
+  const S0 = sheet('결과표', [30, 18, 40]), S1 = sheet('입력·기준', [34, 16, 12, 34, 4, 14, 12, 12]), S2 = sheet('면적·수입', [10, 10, 14, 10, 14, 10, 14, 10, 14, 16, 16]), S3 = sheet('사업비', [30, 18, 14, 46]), S4 = sheet('현금흐름', [8, ...Array(16).fill(13)]), S5 = sheet('NOI 민감도', [20, ...Array(6).fill(16)]);
+
+  // ── 입력·기준 ──
+  title(S1, '입력과 기준', '붉은 글씨를 고치면 모든 시트가 다시 계산됩니다. 금액은 만원, 면적은 ㎡입니다.');
+  let r = 4;
+  const grp = t => { head(S1, r, [t, '값', '단위', '비고']); r++; };
+  const inp = (nm, key, x, u = '', note = '') => { const a = at(r); put(S1, a.A, nm); put(S1, a.B, x, { in: typeof x === 'number', key, fmt: typeof x === 'number' ? '#,##0.###' : '#,##0.000' }); put(S1, a.C, u); put(S1, a.D, note); r++; };
+  grp('대지'); inp('대지면적', 'area', s.area, '㎡'); inp('토지 단가', 'landP', s.land, '만원/㎡'); inp('용적률', 'far', s.fl ? F('{gfa}/{area}*100', c.far) : farOf(s), '%', `${zoneOf(s).nm} 상한 ${zoneOf(s).far}%`);
+  r++; grp('용도별'); U.forEach((n, u) => {
+    if (!s.fl) inp(`${n} 비율`, `w${u}`, s.w[u], '%');
+    inp(`${n} 방식`, `sm${u}`, s.sm[u], '', '분양 1, 임대 0'); inp(`${n} 전용률`, `eff${u}`, v(`eff.${u}`), '%'); inp(`${n} 분양가`, `sp${u}`, v(`sp.${u}`), '만원/㎡', '전용면적 기준'); inp(`${n} 월 임대료`, `rp${u}`, v(`rp.${u}`), '만원/㎡', '전용면적 기준'); inp(`${n} 공사비`, `cu${u}`, v(`cu.${u}`), '만원/㎡');
+    inp(`${n} 하루 오수량`, `sew${u}`, v(`chg.sew.${u}`), 'L/㎡'); if (u) inp(`${n} 주차 기준`, `park${u}`, v(`park.${u}`), '㎡/대');
+  });
+  inp('주거 1세대 전용면적', 'unit', v('unit'), '㎡'); inp('주거 주차 기준', 'parkH', parkPer(s), '대/세대', '1세대 전용면적에 맞는 값'); inp('주거 1대당 전용면적 합계', 'hm2', v('park.hm2'), '㎡');
+  r++; grp('공사비'); [['지하 공사비', 'cb', '만원/㎡'], ['법정 대비 계획 대수', 'pk', '%'], ['1대당 지하면적', 'car', '㎡'], ['예비비', 'cont', '%'], ['사업관리·부대비', 'pm', '%']].forEach(([n, k, u]) => inp(n, k, v(k), u));
+  r++; grp('분양·임대 운영'); [['분양률', 'sr', '%'], ['분양 경비', 'sell', '%'], ['공실률', 'vac', '%'], ['운영비', 'opex', '%'], ['보증금', 'dep', '개월분'], ['임대료 상승률', 'grow', '%'], ['상승 주기', 'growY', '년'], ['보유 기간', 'hold', '년'], ['환원율(Cap Rate)', 'cap', '%']].forEach(([n, k, u]) => inp(n, k, v(k), u));
+  r++; grp('일정·자금'); [['인허가·준비', 'pre', '개월'], ['공사', 'mon', '개월'], ['자기자본 비율', 'eq', '%'], ['대출 금리', 'rate', '%'], ['대출 수수료', 'fee', '%'], ['할인율', 'dr', '%'], ['목표 이익률', 'goal', '%']].forEach(([n, k, u]) => inp(n, k, v(k), u));
+  r++; grp('세금'); [['토지 취득세', 'tax.land'], ['건물 취득세', 'tax.build'], ['건물 과표 비율', 'tax.baseB'], ['건물 재산세율', 'tax.holdB'], ['토지 과표 비율', 'tax.baseL'], ['토지 재산세율', 'tax.holdL']].forEach(([n, k]) => inp(n, k, v(k), '%'));
+  r++; grp('부담금'); [['하수도 단가', 'sewer', '원/㎥'], ['상수도 단가', 'water', '원/㎡'], ['광역교통 표준건축비', 'stdHouse', '원/㎡'], ['광역교통 부과율', 'transR', '%'], ['광역교통 경감', 'transCut', '%'], ['학교용지 요율', 'schoolR', '%'], ['과밀·미술작품 표준건축비', 'stdCrowd', '원/㎡'], ['과밀 업무·복합 기준면적', 'crowdMinO', '㎡'], ['과밀 판매 기준면적', 'crowdMinS', '㎡'], ['과밀 기초공제', 'crowdFree', '㎡'], ['과밀 기준면적까지', 'crowdLo', '%'], ['과밀 기준면적 초과', 'crowdR', '%'], ['미술작품 공동주택', 'artH', '%'], ['미술작품 비주거 2만㎡까지', 'artN', '%'], ['미술작품 비주거 초과', 'artN2', '%'], ['지역난방', 'heat', '원/㎡'], ['도시가스', 'gas', '원/㎡']].forEach(([n, k, u]) => inp(n, 'chg.' + k, v('chg.' + k), u));
+  // 요율표
+  ['공사비(억원)', '설계(%)', '감리(%)'].forEach((t, i) => { const e = put(S1, 'FGH'[i] + 4, t, { b: 1, al: 'center' }); e.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFEFEB' } }; });
+  const dt = s.std.design, st = s.std.superv, t0 = 5, t1 = 4 + dt.length;
+  dt.forEach((x, i) => { put(S1, `F${t0 + i}`, x[0], { fmt: '#,##0.#', in: 1 }); put(S1, `G${t0 + i}`, x[1 + v('grade')], { fmt: '0.00', in: 1 }); put(S1, `H${t0 + i}`, st[i][1], { fmt: '0.00', in: 1 }); });
+  put(S1, `F${t1 + 1}`, `제2종, 설계도서 ${['기본', '중급', '상급'][v('grade')]}`, { line: false });
+  const T = (l, a = t0, b = t1) => `'입력·기준'!$${l}$${a}:$${l}$${b}`;
+  const fee = l => { const x = '({con}/10000)', m = `MATCH(${x},${T('F')},1)`, g = (n, d) => `INDEX(${T(n)},${m}${d})`; return `IF(${x}<='입력·기준'!$F$${t0},'입력·기준'!$${l}$${t0},IF(${x}>='입력·기준'!$F$${t1},'입력·기준'!$${l}$${t1},${g(l, '')}+(${g(l, '+1')}-${g(l, '')})*(${x}-${g('F', '')})/(${g('F', '+1')}-${g('F', '')})))`; };
+
+  // ── 면적·수입 ──
+  title(S2, '면적과 수입', s.fl ? '층별로 직접 넣은 면적입니다.' : '연면적은 대지면적, 용적률, 용도 비율로 계산하고 층마다 나눕니다.');
+  head(S2, 4, ['층', '용도', '연면적(㎡)', '전용률(%)', '전용면적(㎡)', '분양 여부', '기준 단가', '층 비율(%)', '적용 단가', '분양수입(만원)', '연 임대료(만원)']);
+  const q0 = 5, q1 = Math.max(q0, q0 + c.rows.length - 1), col = l => `$${l}$${q0}:$${l}$${q1}`;
+  c.rows.forEach((x, i) => {
+    const y = q0 + i, a = at(y), u = x.u, own = s.fp[`${s.sm[u] ? 's' : 'r'}${x.f}-${u}`];
+    put(S2, a.A, floorNm(x.f)); put(S2, a.B, U[u]);
+    if (s.fl) put(S2, a.C, x.g, { fmt: W, in: 1 }); else put(S2, a.C, F(`{area}*{far}/100*{w${u}}/100*${x.g / (c.gfaU[u] || 1)}`, x.g), { fmt: W });
+    put(S2, a.D, F(`{eff${u}}`, v(`eff.${u}`)), { fmt: P2 }); put(S2, a.E, F(`${a.C}*${a.D}/100`, x.ex), { fmt: W }); put(S2, a.F, F(`{sm${u}}`, s.sm[u]), { fmt: '0' });
+    put(S2, a.G, F(`IF(${a.F}=1,{sp${u}},{rp${u}})`, v(`${s.sm[u] ? 'sp' : 'rp'}.${u}`)), { fmt: '#,##0.##' });
+    put(S2, a.H, x.auto / (v(`${s.sm[u] ? 'sp' : 'rp'}.${u}`) || 1) * 100 || 100, { fmt: '0.##', in: 1 });
+    if (own == null) put(S2, a.I, F(`${a.G}*${a.H}/100`, x.price), { fmt: '#,##0.##' }); else put(S2, a.I, own, { fmt: '#,##0.##', in: 1 });
+    put(S2, a.J, F(`IF(${a.F}=1,${a.E}*${a.I},0)`, s.sm[u] ? x.ex * x.price : 0), { fmt: W }); put(S2, a.K, F(`IF(${a.F}=1,0,${a.E}*${a.I}*12)`, s.sm[u] ? 0 : x.ex * x.price * 12), { fmt: W });
+  });
+  let y = q1 + 3; head(S2, y, ['용도', '', '지상(㎡)', '', '지하(㎡)', '', '전용(㎡)', '', '분양수입', '법정 주차', '연 임대료']); y++;
+  const y0 = y, sf = (l, u, g) => `SUMIFS(${col(l)},${col('B')},"${U[u]}"${g ? `,${col('A')},"${g}"` : ''})`;
+  U.forEach((n, u) => {
+    const a = at(y); put(S2, a.A, n); put(S2, a.C, F(sf('C', u, '<>지하*'), c.gfaU[u]), { fmt: W, key: `gfa${u}` }); put(S2, a.E, F(sf('C', u, '지하*'), c.bsU[u]), { fmt: W, key: `bs${u}` }); put(S2, a.G, F(sf('E', u), c.exU[u]), { fmt: W, key: `ex${u}` });
+    put(S2, a.I, F(`${sf('J', u)}*{sr}/100`, c.saleU[u]), { fmt: W, key: `sale${u}` });
+    put(S2, a.J, F(u ? `IF({park${u}}>0,({gfa${u}}+{bs${u}})/{park${u}},0)` : `IF({units}>0,MAX({units}*{parkH},IF({hm2}>0,{ex0}/{hm2},0)),0)`, c.legalU[u]), { fmt: P2 }); put(S2, a.K, F(sf('K', u), c.grossU[u]), { fmt: W }); y++;
+  });
+  { const a = at(y); put(S2, a.A, '합계', { b: 1 }); for (const [l, k, x] of [['C', 'gfa', c.gfa], ['E', 'bs', c.bs], ['G', '', c.exU.reduce((m, n) => m + n, 0)], ['I', 'sale', c.sale], ['J', 'legal', c.legalU.reduce((m, n) => m + n, 0)], ['K', 'gross', c.gross]]) put(S2, a[l], F(`SUM(${l}${y0}:${l}${y - 1})`, x), { b: 1, fmt: l === 'J' ? P2 : W, key: k || undefined }); }
+  y += 2;
+  const line = (x, row, nm, key, f, res, fmt = W, note = '', o = {}) => { const a = at(row); put(x, a.A, nm, { b: o.b }); put(x, a.B, f, { key, fmt, b: o.b, in: o.in }); if (o.unit !== undefined) put(x, a.C, o.unit); put(x, o.unit !== undefined ? a.D : a.C, note, { line: true }); };
+  [['세대수', 'units', F('IF({unit}>0,INT({ex0}/{unit}+0.000000001),0)', c.units)], ['주차 대수', 'cars', s.ov.cars == null ? F('ROUNDUP({legal}*{pk}/100-0.000000001,0)', c.cars) : s.ov.cars], ['지하 주차 면적', 'ug', F('{cars}*{car}', c.ug)], ['전체 연면적', 'tot', F('{gfa}+{bs}+{ug}', c.tot)],
+    ['유효 임대수입(공실 제외)', 'egi', F('{gross}*(1-{vac}/100)', c.egi)], ['운영비', 'opexA', F('{egi}*{opex}/100', c.opex)], ['재산세', 'ptax', F(`IF({gross}>0,(${U.map((_, u) => `IF({sm${u}}=1,0,{gfa${u}}+{bs${u}})`).join('+')})/({gfa}+{bs})*({con}*{tax.baseB}/100*{tax.holdB}/100+{land}*{tax.baseL}/100*{tax.holdL}/100),0)`, c.ptax)], ['순임대수익(NOI)', 'noi', F('{egi}-{opexA}-{ptax}', c.noi)], ['임대 자산가치', 'value', F('IF({cap}>0,MAX({noi},0)/({cap}/100),0)', c.value)], ['보증금', 'depA', F('{gross}/12*{dep}', c.dep)],
+  ].forEach(([n, k, f]) => { const a = at(y); put(S2, a.A, n); put(S2, a.B, ''); put(S2, a.C, f, { fmt: W, key: k, in: typeof f === 'number' }); y++; });
+
+  // ── 사업비 ──
+  title(S3, '사업비', '금액은 만원입니다. 부담금의 적용 칸을 1이나 0으로 바꾸면 넣거나 뺄 수 있습니다.');
+  y = 4; head(S3, y++, ['항목', '금액(만원)', '요율(%)', '산식']);
+  const cost = (n, k, f, note, rate) => { const a = at(y); put(S3, a.A, n); put(S3, a.B, f, { fmt: W, key: k, in: typeof f === 'number' }); put(S3, a.C, rate ? rate[1] : '', { fmt: P2, key: rate?.[0], in: typeof rate?.[1] === 'number' }); put(S3, a.D, note); y++; };
+  const c0 = y;
+  cost('토지비', 'land', F('{area}*{landP}', c.land), '대지면적 × 단가'); cost('토지 취득세', 'taxL', F('{land}*{tax.land}/100', c.tax), '토지비 × 세율');
+  cost('지상 공사비', 'conA', F(U.map((_, u) => `{gfa${u}}*{cu${u}}`).join('+'), c.con - c.conB), '용도별 연면적 × 단가'); cost('지하 공사비', 'conB', F('({ug}+{bs})*{cb}', c.conB), '지하 면적 × 단가');
+  cost('설계비', 'design', F('{con}*{designR}/100', c.design), '공사비 × 대가요율(직선보간)', ['designR', s.ov.designR ?? F(fee('G'), c.designR)]); cost('감리비', 'superv', F('{con}*{supervR}/100', c.superv), '공사비 × 대가요율(직선보간)', ['supervR', s.ov.supervR ?? F(fee('H'), c.supervR)]);
+  cost('예비비', 'contA', F('{con}*{cont}/100', c.cont), '공사비 × 비율'); cost('사업관리·부대비', 'pmA', F('{con}*{pm}/100', c.pm), '공사비 × 비율'); cost('분양 경비', 'sellA', F('{sale}*{sell}/100', c.sell), '분양수입 × 비율'); cost('부담금과 건물 취득세', 'chg', F('{chgMid}+{chgEnd}', c.chg), '아래 표의 합계');
+  { const a = at(y); put(S3, a.A, '금융비용 전 사업비', { b: 1 }); put(S3, a.B, F(`SUM(B${c0}:B${y - 1})`, c.base), { fmt: W, key: 'base', b: 1 }); y++; }
+  cost('금융비용', 'fin', F('{finSum}', c.fin), '준공까지 이자와 대출 수수료');
+  { const a = at(y); put(S3, a.A, '총사업비', { b: 1 }); put(S3, a.B, F('{base}+{fin}', c.cost), { fmt: W, key: 'cost', b: 1 }); y += 2; }
+  cost('공사비 합계', 'con', F('{conA}+{conB}', c.con), '요율을 곱하는 기준');
+  y++; head(S3, y++, ['부담금', '금액(만원)', '적용(1/0)', '산식과 근거']);
+  const N = '({gfa}+{bs}-{gfa0}-{bs0})', off = '({gfa1}+{bs1}+{gfa2}+{bs2})', M = 'IF({gfa1}+{bs1}>{gfa2}+{bs2},{chg.crowdMinS},{chg.crowdMinO})', un = '{chg.stdCrowd}/10000';
+  const sew = `((${U.map((_, u) => `({gfa${u}}+{bs${u}})*{sew${u}}`).join('+')})/1000)`, isCrowd = `AND(${off}>MAX({gfa0}+{bs0},{gfa3}+{bs3}),{tot}>=${M})`;
+  const FX = {
+    build: ['({con}+{design}+{superv})*{tax.build}/100', '1'], sewer: [`${sew}*{chg.sewer}/10000`, `IF(${sew}>=10,1,0)`], water: ['{tot}*{chg.water}/10000', '1'],
+    trans: ['{gfa0}*{chg.stdHouse}/10000*{chg.transR}/100*(1-{chg.transCut}/100)', 'IF({units}>=20,1,0)'], school: ['IF({sr}>0,{sale0}/({sr}/100),0)*{chg.schoolR}/100', 'IF(AND({sm0}=1,{units}>=300),1,0)'],
+    crowd: [`IF(${isCrowd},IF({ug}+{chg.crowdFree}>${M},MAX(0,{tot}-{ug}-{chg.crowdFree})*{chg.crowdR},(${M}-{ug}-{chg.crowdFree})*{chg.crowdLo}+MAX(0,{tot}-${M})*{chg.crowdR})/100*${un},0)`, `IF(${isCrowd},1,0)`],
+    art: [`(({gfa0}+{bs0})*{chg.artH}+MIN(${N},20000)*{chg.artN}+MAX(0,${N}-20000)*{chg.artN2})/100*${un}`, 'IF({gfa}+{bs}>=10000,1,0)'], heat: ['{gfa}*{chg.heat}/10000', '0'], gas: ['{gfa}*{chg.gas}/10000', '0'], dev: ['0', '0'],
+  };
+  const g0 = y;
+  c.charges.forEach(x => {
+    const a = at(y), [f, on] = FX[x.id], ov = s.ch[x.id]?.on;
+    put(S3, a.A, x.nm); put(S3, a.C, ov == null && on.length > 1 ? F(on, x.on ? 1 : 0) : x.on ? 1 : 0, { fmt: '0', in: ov != null || on.length === 1 });
+    put(S3, a.B, x.edited ? F(`${a.C}*${s.ch[x.id].amt}`, x.val) : F(`${a.C}*(${f})`, x.val), { fmt: W, in: x.edited, key: x.id === 'build' ? 'chgEnd' : undefined }); put(S3, a.D, `${x.law}. ${x.edited ? '직접 넣은 금액' : x.why}`); y++;
+  });
+  put(S3, `A${y}`, '건물 취득세를 뺀 부담금', { b: 1 }); put(S3, `B${y}`, F(`SUM(B${g0 + 1}:B${y - 1})`, c.chgMid), { fmt: W, key: 'chgMid', b: 1 });
+
+  // ── 현금흐름 ──
+  title(S4, '현금흐름(3개월 단위, 만원)', '자기자본을 먼저 쓰고 모자라면 대출을 받습니다. 준공 뒤에는 대출을 갚고 남는 돈을 자기자본에 돌려줍니다.');
+  [['착공 전 기간', 'Tp', F('ROUND({pre}/3,0)', c.pre)], ['공사 기간', 'Tn', F('MAX(1,ROUND({mon}/3,0))', c.n)], ['준공 시점', 'T0', F('{Tp}+{Tn}', c.T0)], ['운영 연수', 'H', F('IF({gross}>0,ROUND({hold},0),0)', c.H)], ['마지막 시점', 'T', F('{T0}+4*{H}', c.T)], ['자기자본', 'own', F('{base}*{eq}/100', c.own)], ['임대료 상승 주기', 'per', F('MAX(1,ROUND({growY},0))', Math.max(1, Math.round(v('growY'))))]].forEach(([n, k, f], i) => { const l = 'ACEGIKM'[i], m = 'BDFHJLN'[i]; put(S4, l + 3, n); put(S4, m + 3, f, { fmt: W, key: k }); });
+  const h = 5, a0 = 6, rows = Math.max(c.T + 25, 60), a1 = a0 + rows - 1;
+  head(S4, h, ['분기', '분양수입', '임대수입', '보증금', '자산 매각', '사업비', '운영비용', '유입', '유출', '이자', '대출 수수료', '순현금', '자기자본 투입', '대출 잔액', '현금 잔액', '자기자본 회수', '자기자본 흐름']);
+  for (let t = 0; t < rows; t++) {
+    const i = a0 + t, a = at(i), z = c.flow[t] || {}, pv = l => (t ? l + (i - 1) : '0'), b = `AND(${a.A}>{Tp},${a.A}<={T0})`, op = `AND(${a.A}>{T0},${a.A}<={T})`, up = `(1+{grow}/100)^INT(INT((${a.A}-{T0}-1)/4)/{per})`;
+    const c1 = (l, f, x) => put(S4, a[l], F(f, x ?? 0), { fmt: W });
+    put(S4, a.A, t, { fmt: '0', al: 'center' });
+    c1('B', `{sale}*(IF(${a.A}={Tp},${SALE_IN[0]},0)+IF(${b},${SALE_IN[1]}/{Tn},0)+IF(${a.A}={T0},${SALE_IN[2]},0))`, z.saleIn); c1('C', `IF(${op},{egi}/4*${up},0)`, z.rentIn); c1('D', `IF({H}>0,IF(${a.A}={T0},{depA},0)-IF(${a.A}={T},{depA},0),0)`, z.depIn); c1('E', `IF(${a.A}={T},{value}*IF({H}>0,(1+{grow}/100)^INT({H}/{per}),1),0)`, z.exit);
+    c1('F', `IF(${a.A}=0,{land}+{taxL},0)+IF(${a.A}<={Tp},{design}/({Tp}+1),0)+IF(${b},({con}+{superv}+{contA})/{Tn},0)+IF(${a.A}<={T0},{pmA}/({T0}+1),0)+IF(${a.A}={Tp},{chgMid},0)+IF(${a.A}={T0},{chgEnd},0)+${a.B}*{sell}/100`, z.dev); c1('G', `IF(${op},({opexA}+{ptax})/4*${up},0)`, z.rentOut);
+    c1('H', `${a.B}+${a.C}+${a.E}+MAX(${a.D},0)`, z.inn); c1('I', `${a.F}+${a.G}+MAX(-${a.D},0)`, z.out); c1('J', `IF(${a.A}<={T},${pv('N')}*{rate}/400,0)`, z.int); c1('K', `IF(${a.A}={Tp},({base}-{own})*{fee}/100,0)`, z.fee); c1('L', `${a.H}-${a.I}`, z.net);
+    const X = `(${a.I}+${a.J}+${a.K}-${a.H})`, used = t ? `SUM(M$${a0}:M${i - 1})` : '0';
+    c1('M', `IF(${a.A}>{T},0,MIN({own}-${used},MAX(${X},0)-MIN(${pv('O')},MAX(${X},0))))`, z.eq); c1('N', `IF(${a.A}>{T},0,${pv('N')}+MAX(${X},0)-MIN(${pv('O')},MAX(${X},0))-${a.M}-MIN(${pv('N')},MAX(-${X},0)))`, z.debt);
+    const cash = `(${pv('O')}+MAX(-${X},0)-MIN(${pv('N')},MAX(-${X},0))-MIN(${pv('O')},MAX(${X},0)))`;
+    c1('P', `IF(${a.A}>{T},0,IF(${a.A}={T},${cash}-${a.N},IF(AND(${a.A}>={T0},${a.N}<0.000001),${cash},0)))`, z.dist); c1('O', `IF(OR(${a.A}>={T},AND(${a.A}>={T0},${a.N}<0.000001)),0,${cash})`, z.cash); c1('Q', `${a.P}-${a.M}`, z.ecf);
+  }
+  const g = l => `'현금흐름'!$${l}$${a0}:$${l}$${a1}`;
+  R.finSum = null;
+  S4.views = [{ state: 'frozen', xSplit: 1, ySplit: h, showGridLines: false }];
+
+  // ── NOI 민감도 ──
+  title(S5, 'NOI 민감도', '준공 시점의 임대 자산가치(만원)입니다.');
+  const caps = [-1, -0.5, 0, 0.5, 1]; head(S5, 4, ['NOI 변화', 'NOI', '', '', '', '', '']); put(S5, 'A5', '환원율(%)'); put(S5, 'B5', '');
+  caps.forEach((x, i) => put(S5, 'CDEFG'[i] + 5, F(`{cap}+${x}`, v('cap') + x), { fmt: '0.00', b: 1 }));
+  [-0.2, -0.1, 0, 0.1, 0.2].forEach((x, j) => { const i = 6 + j; put(S5, `A${i}`, x, { fmt: '+0%;-0%;0%', in: 1 }); put(S5, `B${i}`, F(`{noi}*(1+A${i})`, c.noi * (1 + x)), { fmt: W }); caps.forEach((k, m) => { const l = 'CDEFG'[m], cp = v('cap') + k; put(S5, l + i, F(`IF(${l}$5>0,$B${i}/(${l}$5/100),0)`, cp > 0 ? c.noi * (1 + x) / cp * 100 : 0), { fmt: W }); }); });
+
+  // ── 결과표 ──
+  title(S0, `${s.nm || '사업성 검토'} 최종 결과표`, `${new Date().toLocaleDateString('ko-KR')} 작성. 금액은 만원이고 부가가치세, 법인세, 종합부동산세는 넣지 않았습니다.`);
+  y = 4; const sec = t => { head(S0, y, [t, '', '']); y++; }, res = (n, k, f, x, fmt = W, note = '', b) => { line(S0, y, n, k, F(f, x), x, fmt, note, { b }); y++; };
+  sec('판정'); put(S0, `A${y}`, '판정', { b: 1 }); put(S0, `B${y}`, F('IF({mg}<0,"어려움",IF(AND({mg}>={goal},{npv}>=0),"사업 가능","조건부"))', c.mg < 0 ? '어려움' : c.mg >= v('goal') && c.npv >= 0 ? '사업 가능' : '조건부'), { b: 1 }); put(S0, `C${y}`, '이익률이 목표 이상이고 NPV가 0 이상이면 사업 가능'); y++;
+  res('이익', 'profit', '{all}-{cost}', c.profit, W, '수입 − 총사업비', 1); res('이익률(%)', 'mg', 'IF({cost}>0,{profit}/{cost}*100,0)', c.mg, P2, '이익 ÷ 총사업비'); res('B/C', 'bc', `IF({pvC}>0,{pvB}/{pvC},0)`, c.bc, '0.000', '편익 현재가치 ÷ 비용 현재가치'); res('NPV', 'npv', '{pvB}-{pvC}', c.npv);
+  res('IRR(연, %)', 'irr', `IFERROR(((1+IRR(${g('L')},0.02))^4-1)*100,"계산 불가")`, c.irr ?? '계산 불가', P2, '이자를 빼지 않은 사업 전체'); res('자기자본 수익률(연, %)', 'eirr', `IFERROR(((1+IRR(${g('Q')},0.02))^4-1)*100,"계산 불가")`, c.eirr ?? '계산 불가', P2, '이자를 반영한 자기자본');
+  y++; sec('수입'); U.forEach((n, u) => res(`${n} 분양`, '', `{sale${u}}`, c.saleU[u])); res('임대 자산가치', '', '{value}', c.value, W, 'NOI ÷ 환원율'); res('수입 합계', 'all', '{sale}+{value}', c.all, W, '', 1);
+  y++; sec('총사업비'); [['토지비와 취득세', '{land}+{taxL}', c.land + c.tax], ['공사비와 예비비', '{con}+{contA}', c.con + c.cont], ['설계비·감리비', '{design}+{superv}', c.design + c.superv], ['사업관리·분양 경비', '{pmA}+{sellA}', c.pm + c.sell], ['부담금과 건물 취득세', '{chg}', c.chg], ['금융비용', '{fin}', c.fin]].forEach(([n, f, x]) => res(n, '', f, x)); res('총사업비 합계', '', '{cost}', c.cost, W, '', 1);
+  y++; sec('규모'); [['대지면적(㎡)', '{area}', s.area], ['용적률(%)', '{far}', c.far], ['지상 연면적(㎡)', '{gfa}', c.gfa], ['지하 연면적(㎡)', '{bs}+{ug}', c.bs + c.ug], ['세대수', '{units}', c.units], ['주차 대수', '{cars}', c.cars]].forEach(([n, f, x]) => res(n, '', f, x));
+  y++; sec('자금과 운영'); [['순임대수익(NOI)', '{noi}', c.noi], ['자기자본', '{own}', c.own], ['최대 대출', `MAX(${g('N')})`, c.peak]].forEach(([n, f, x]) => res(n, '', f, x)); res('편익 현재가치', 'pvB', `SUMPRODUCT(${g('H')}/(1+{dr}/100)^(${g('A')}/4))`, c.pvB); res('비용 현재가치', 'pvC', `SUMPRODUCT(${g('I')}/(1+{dr}/100)^(${g('A')}/4))`, c.pvC);
+  put(S0, `A${y}`, '표 길이 확인'); put(S0, `B${y}`, F(`IF({T}<=${rows - 1},"정상","기간이 표보다 깁니다")`, '정상')); put(S0, `C${y}`, '기간을 크게 늘리면 앱에서 다시 내보내세요');
+
+  // 준공까지의 이자와 수수료
+  const fin = `SUMIFS(${g('J')},${g('A')},"<="&{T0})+SUM(${g('K')})`;
+  const fill = f => f.replace(/\{([\w.]+)\}/g, (_, k) => { if (k === 'finSum') return fill(fin); if (!R[k]) throw new Error('엑셀 산식에 없는 이름: ' + k); return R[k]; });
+  for (const [e, x] of late) e.value = { formula: fill(x.f), result: x.r };
+  return wb.xlsx.writeBuffer();
+}
