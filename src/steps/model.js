@@ -4,8 +4,13 @@ const LAW = 'https://www.law.go.kr/';
 export const CHECKED = '2026-12-23';
 export const DEF = {
   zones: {
+    e1: { nm: '제1종전용주거', far: 100, bcr: 50 }, e2: { nm: '제2종전용주거', far: 120, bcr: 40 },
     z1: { nm: '제1종일반주거', far: 150, bcr: 60 }, z2: { nm: '제2종일반주거', far: 200, bcr: 60 }, z3: { nm: '제3종일반주거', far: 250, bcr: 50 },
-    zj: { nm: '준주거', far: 400, bcr: 60 }, zi: { nm: '준공업', far: 400, bcr: 60 }, cn: { nm: '근린상업', far: 600, bcr: 60 }, cg: { nm: '일반상업', far: 800, bcr: 60 }, cc: { nm: '중심상업', far: 1000, bcr: 60 },
+    zj: { nm: '준주거', far: 400, bcr: 60 },
+    cn: { nm: '근린상업', far: 600, bcr: 60 }, cg: { nm: '일반상업', far: 800, bcr: 60 }, cc: { nm: '중심상업', far: 1000, bcr: 60 }, cd: { nm: '유통상업', far: 600, bcr: 60 },
+    zi: { nm: '준공업', far: 400, bcr: 60 }, ig: { nm: '일반공업', far: 200, bcr: 60 }, ie: { nm: '전용공업', far: 200, bcr: 60 },
+    gn: { nm: '자연녹지', far: 50, bcr: 20 }, gp: { nm: '생산녹지', far: 50, bcr: 20 }, gc: { nm: '보전녹지', far: 50, bcr: 20 },
+    mp: { nm: '계획관리', far: 100, bcr: 40 }, mg: { nm: '생산관리', far: 80, bcr: 20 }, mc: { nm: '보전관리', far: 80, bcr: 20 }, ag: { nm: '농림', far: 80, bcr: 20 }, na: { nm: '자연환경보전', far: 80, bcr: 20 },
   },
   eff: [75, 60, 55, 55, 70], unit: 59, footR: 80,
   park: { h30: 0.5, h60: 0.8, h: 1, hm2: 75, 1: 134, 2: 100, 3: 134, 4: 100 }, pk: 100, car: 40,
@@ -37,17 +42,22 @@ export const DEF = {
   pub: { cont: 10, pm: 3, eq: 100, rate: 0, fee: 0, sell: 0, grow: 1, growY: 1, growC: 2, hold: 30, landRes: 100, res: 10, dr: 4.5, grant: 0, tax: { land: 0, build: 0, holdB: 0, holdL: 0 } },
   // 시설별: 용적률, 공사비(만원/㎡), 연 이용객(명/㎡), 입장료·부대수입·편익(원/명), 대관·임대수입과 운영비(만원/㎡·년)
   fac: {
-    museum: { far: 120, cu: { 4: 466.4 }, park: { 4: 100 }, vis: 19, ticket: 6000, anc: 2500, ben: 12000, rent: 0, op: 22.1, mon: 36 },
-    exhibit: { far: 120, cu: { 4: 466.4 }, park: { 4: 100 }, vis: 21, ticket: 5000, anc: 1800, ben: 9000, rent: 0.83, op: 21.5, mon: 36 },
-    library: { far: 115, cu: { 4: 436 }, park: { 4: 200 }, vis: 50, ticket: 0, anc: 300, ben: 3874, rent: 0, op: 24, mon: 24 },
+    museum: { far: 120, cu: { 4: 466.4 }, park: { 4: 100 }, vis: 21.4, ticket: 2000, anc: 2500, ben: 12000, rent: 0, op: 22.1, mon: 36 },
+    exhibit: { far: 120, cu: { 4: 466.4 }, park: { 4: 100 }, vis: 13.6, ticket: 2000, anc: 1800, ben: 9000, rent: 0.83, op: 21.5, mon: 36 },
+    library: { far: 115, cu: { 4: 436 }, park: { 4: 200 }, vis: 60.2, ticket: 0, anc: 300, ben: 3874, rent: 0, op: 40.9, mon: 24 },
     gym: { far: 95, cu: { 4: 421.5 }, park: { 4: 100 }, vis: 26, ticket: 3500, anc: 1000, ben: 5000, rent: 1.41, op: 19.4, mon: 24 },
-    culture: { far: 120, cu: { 4: 491.2 }, park: { 4: 100 }, vis: 33, ticket: 2500, anc: 1300, ben: 7000, rent: 1.5, op: 23.3, mon: 24 },
+    culture: { far: 120, cu: { 4: 491.2 }, park: { 4: 100 }, vis: 5.3, ticket: 1200, anc: 0, ben: 7000, rent: 0.6, op: 19.2, mon: 24 },
     etc: { far: 120, cu: { 4: 417.5 }, park: { 4: 200 }, vis: 30, ticket: 0, anc: 0, ben: 6000, rent: 0.5, op: 20, mon: 24 },
   },
 };
+// 용도지역 갈래. 첫 값은 갈래를 눌렀을 때 먼저 고를 지역
+export const ZONES = [['주거', 'z2', ['e1', 'e2', 'z1', 'z2', 'z3', 'zj']], ['상업', 'cg', ['cn', 'cg', 'cc', 'cd']], ['공업', 'zi', ['zi', 'ig', 'ie']], ['녹지', 'gn', ['gn', 'gp', 'gc']], ['관리·농림', 'mp', ['mp', 'mg', 'mc', 'ag', 'na']]];
+const zoneItems = l => l.flatMap(z => [[`zones.${z}.far`, `${DEF.zones[z].nm} 용적률`, '%'], [`zones.${z}.bcr`, `${DEF.zones[z].nm} 건폐율`, '%']]);
+const CITY = ZONES.slice(0, 4).flatMap(z => z[2]);
 // 근거 상태: ok 원문 확인 · ref 보도자료·기사로 확인 · chk 확인 필요 · asm 사업마다 다른 가정
 export const GROUPS = [
-  { t: '용적률·건폐율', st: 'ok', src: '서울특별시 도시계획 조례 제44조, 제48조', url: LAW + '자치법규/서울특별시도시계획조례', note: '서울도심과 지구단위계획구역은 상한이 다릅니다.', items: Object.keys(DEF.zones).flatMap(z => [[`zones.${z}.far`, `${DEF.zones[z].nm} 용적률`, '%'], [`zones.${z}.bcr`, `${DEF.zones[z].nm} 건폐율`, '%']]) },
+  { t: '용적률·건폐율', st: 'ok', src: '서울특별시 도시계획 조례 제44조, 제48조', url: LAW + '자치법규/서울특별시도시계획조례', note: '서울도심의 상업지역은 더 낮습니다(중심 800, 일반 600, 근린·유통 500%). 지구단위계획구역이나 다른 시·군이면 그곳의 값으로 바꾸세요.', items: zoneItems(CITY) },
+  { t: '용적률·건폐율 (관리·농림)', st: 'ok', src: '국토의 계획 및 이용에 관한 법률 시행령 제84조, 제85조', url: LAW + '법령/국토의계획및이용에관한법률시행령', note: '서울에는 없는 지역이라 시행령의 최대한도를 넣었습니다. 실제 상한은 시·군 조례에서 이보다 낮게 정할 수 있습니다.', items: zoneItems(ZONES[4][2]) },
   { t: '법정 주차', st: 'ok', src: '서울특별시 주차장 설치 및 관리 조례 별표 2', url: LAW + '자치법규/서울특별시주차장설치및관리조례', note: '상가는 근린생활시설 기준입니다. 판매시설이면 100㎡로 바꾸세요.', items: [['park.1', '상가 1대당 시설면적', '㎡'], ['park.2', '업무 1대당 시설면적', '㎡'], ['park.3', '숙박 1대당 시설면적', '㎡'], ['park.h30', '주거 전용 30㎡ 이하', '대/세대'], ['park.h60', '주거 전용 60㎡ 이하', '대/세대'], ['park.h', '주거 전용 60㎡ 초과', '대/세대']] },
   { t: '주차 보조 기준', st: 'chk', src: '주택건설기준 등에 관한 규정 제27조', url: LAW + '법령/주택건설기준등에관한규정', note: '전용면적당 대수표는 그림이라 값을 직접 확인하지 못했습니다.', items: [['park.hm2', '주거 1대당 전용면적 합계', '㎡'], ['pk', '법정 대비 계획 대수', '%'], ['car', '1대당 지하면적', '㎡']] },
   { t: '설계비 요율 (제2종)', on: k => !k.hard, st: 'ok', src: '건축사 업무범위와 대가기준 별표 4', url: LAW + '행정규칙/공공발주사업에대한건축사의업무범위와대가기준', note: '공공발주 기준입니다. 민간 계약은 협의로 정합니다. 구간 사이는 직선보간합니다.', table: 'design', head: ['공사비(억원)', '기본', '중급', '상급'] },
@@ -82,6 +92,14 @@ const SIZE = {
   etc: '공공업무사무소 평균입니다. 동청사는 406.1, 복합청사는 390.2, 종합사회복지관은 419.2입니다.',
 };
 SIZE.exhibit = SIZE.museum;
+// 2025 전국 문화기반시설 총람(2024년 실적)을 공립 시설의 중앙값으로 집계한 항목과 설명
+const STAT = { src: '2025 전국 문화기반시설 총람(문화체육관광부)', url: 'https://www.mcst.go.kr/site/s_policy/dept/deptView.jsp?pCurrentPage=1&pType=02&pTab=01&pSeq=2078&pDataCD=0417000000&pSearchType=01&pSearchWord=' };
+const USE = {
+  museum: [['vis', 'ticket'], '공립박물관 376곳의 2024년 중앙값입니다. 절반은 10.9~36.8명 사이이고, 서울 24곳은 28.7명입니다. 입장료는 돈을 받는 119곳의 어른 요금 중앙값이고, 셋 중 둘은 무료입니다.'],
+  exhibit: [['vis', 'ticket'], '공립미술관 79곳의 2024년 중앙값입니다. 절반은 9.8~28.2명 사이입니다. 입장료는 돈을 받는 24곳의 어른 요금 중앙값입니다.'],
+  library: [['vis', 'op'], '지자체·교육청 공공도서관 약 1,260곳의 2024년 중앙값입니다. 서울 약 200곳은 이용객 150.8명, 운영비 61.2만원으로 훨씬 높으니 서울 사업이면 바꾸세요. 운영비에는 인건비와 자료구입비가 들어 있습니다.'],
+  culture: [['vis', 'ticket', 'anc', 'rent', 'op'], '문예회관 약 280곳의 2024년 중앙값입니다. 서울 29곳은 이용객 7.3명, 운영비 20만원입니다. 입장료는 기획 공연·전시·교육 수입을 이용객으로 나눈 값이고, 부대수입은 대관·임대 수입에 들어 있습니다. 공연장이 없는 생활문화센터는 이용객 10.8명, 운영비 14.3만원입니다.'],
+};
 GROUPS.push(
   { t: '설계비 요율 (제3종)', m: ['pub'], on: k => k.hard, st: 'ok', src: '건축사 업무범위와 대가기준 별표 4', url: LAW + '행정규칙/공공발주사업에대한건축사의업무범위와대가기준', note: '문화·집회시설, 도서관, 운동시설에 씁니다. 구간 사이는 직선보간합니다.', table: 'design3', head: ['공사비(억원)', '기본', '중급', '상급'] },
   { t: '감리비 요율 (전면 책임감리)', m: ['sh', 'pub'], st: 'ok', src: '2026년도 인천시교육청 예산편성 기본지침 107쪽', url: 'https://www.ice.go.kr/upload/people/na/bbs_1656/2025/11/eb415349116a398231afa18b853d3308.pdf', note: '2025년 신규 발주부터 쓰는 요율입니다. 박물관·전시관·체육관·문화센터는 복잡, 나머지는 보통으로 봅니다. 200억원이 안 되는 공사는 의무가 아니니 감리 방식에 맞춰 낮추세요.', table: 'supervG', head: ['공사비(억원)', '보통', '복잡'] },
@@ -96,11 +114,13 @@ GROUPS.push(
   { t: 'SH 운영', m: ['sh'], st: 'chk', src: '예전 앱(SH 재무성분석)', note: OLD + '분석 전에 올해 SH 기준으로 바꾸세요.', items: [['sh.cv', '분양전환 시점', '년'], ['sh.cvR', '분양전환가', '시세 %'], ['sh.vac', '공실률', '%'], ['sh.maint', '수선유지비', '건축비 %/년'], ['sh.opex', '그 밖의 운영비', '임대료 %'], ['sh.grow', '임대료·보증금 상승률', '%'], ['sh.growY', '상승 주기', '년'], ['sh.growC', '운영비용 상승률', '%'], ['sh.hold', '운영 기간', '년'], ['sh.landUp', '지가 상승률', '%/년']] },
   { t: 'SH 재원', m: ['sh'], st: 'chk', src: '예전 앱(국토교통부)', note: OLD + '기금 금리와 한도는 주택 유형에 따라 다릅니다. 자체자금과 기금을 뺀 나머지는 공사채로 봅니다.', items: [['sh.eq', '자체자금', '%'], ['sh.fundR', '주택도시기금', '%'], ['sh.fundI', '기금 금리', '%'], ['sh.grant', '보조금', '만원/세대']] },
   ...FAC.flatMap(k => {
-    const it = a => a.map(([x, ...b]) => [`fac.${k}.${x}`, ...b]), nm = KIND[k].nm, m = ['pub'], ben = ['ben', '이용자 편익', '원/명'], lib = k === 'library';
+    const it = a => a.map(([x, ...b]) => [`fac.${k}.${x}`, ...b]), nm = KIND[k].nm, m = ['pub'], ben = ['ben', '이용자 편익', '원/명'], lib = k === 'library', [use, un] = USE[k] ?? [[]];
+    const run = [['vis', '연 이용객', '명/㎡'], ['ticket', '입장료', '원/명'], ['anc', '부대수입', '원/명'], ['rent', '대관·임대 수입', '만원/㎡·년'], ...(lib ? [] : [ben]), ['op', '운영비', '만원/㎡·년']];
     return [
       { t: nm + ' 공사비', m, k, st: 'ok', ...GUIDE, note: SIZE[k] + ' 단위는 만원/㎡이고 2024년 3월 물가에 부가가치세가 들어 있습니다. 그 뒤 공사비지수가 약 7% 올랐으니 예산을 잡을 때는 물가를 더하세요.', items: it([['cu.4', '공사비', '만원/㎡']]) },
       ...(lib ? [{ t: '도서관 이용자 편익', m, k, st: 'ref', src: '인천연구원 2026년 연구 보도', url: 'https://www.kmaeil.com/news/articleView.html?idxno=660433', note: '한 번 이용할 때의 가치입니다. 연구는 이용하지 않는 주민의 가치(1인당 연 14,117원)도 따로 더하는데, 여기에는 넣지 않았습니다.', items: it([ben]) }] : []),
-      { t: nm + ' 이용·운영', m, k, st: 'chk', src: '예전 앱의 시설별 기본값', note: OLD + '비슷한 시설의 실적과 수요조사 값으로 바꾸세요.', items: it([['far', '처음 용적률', '%'], ['park.4', '1대당 시설면적', '㎡'], ['vis', '연 이용객', '명/㎡'], ['ticket', '입장료', '원/명'], ['anc', '부대수입', '원/명'], ['rent', '대관·임대 수입', '만원/㎡·년'], ...(lib ? [] : [ben]), ['op', '운영비', '만원/㎡·년'], ['mon', '공사 기간', '개월']]) },
+      ...(use.length ? [{ t: nm + ' 이용·운영 실적', m, k, st: 'ok', ...STAT, note: un, items: it(run.filter(x => use.includes(x[0]))) }] : []),
+      { t: nm + (use.length ? ' 그 밖의 값' : ' 이용·운영'), m, k, st: 'chk', src: '예전 앱의 시설별 기본값', note: OLD + (['museum', 'exhibit'].includes(k) ? '총람에는 박물관·미술관 운영비가 없습니다. 비슷한 공립문학관 26곳의 중앙값은 19.6만원/㎡입니다. ' : '') + '비슷한 시설의 실적과 수요조사 값으로 바꾸세요.', items: it([['far', '처음 용적률', '%'], ['park.4', '1대당 시설면적', '㎡'], ...run.filter(x => !use.includes(x[0])), ['mon', '공사 기간', '개월']]) },
     ];
   }),
   { t: '공공건축 분석', m: ['pub'], st: 'ok', ...PRE, note: '사회적 할인율 4.5%(제50조), 운영 30년(제49조), 예비비 10%, 토지 잔존가치를 반영하는 원칙(제36조)입니다.', items: [['pub.dr', '사회적 할인율', '%'], ['pub.hold', '운영 기간', '년'], ['pub.cont', '예비비', '%'], ['pub.landRes', '토지 잔존가치', '%']] },

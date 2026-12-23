@@ -1,3 +1,4 @@
+import { Icon } from './ui.jsx';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { calc, verdict, noIrr } from './engine.js';
 import { blank, example, setKind, clean, copy, makeStd, putAt, getAt, DEF } from './model.js';
@@ -86,7 +87,7 @@ export default function Steps() {
 
   return <>
     <header><div className="ttl"><b>{s.nm || '이름 없는 프로젝트'}</b><button type="button" className={s.ex ? 'new' : ''} onClick={fresh}>새로 시작하기</button></div>
-      <button type="button" className="main" onClick={save}>{dirty ? '저장' : '저장됨'}</button><button type="button" onClick={() => setDlg(true)}>프로젝트</button><button type="button" onClick={toFile}>파일 저장</button><button type="button" onClick={pick}>파일 열기</button><button type="button" onClick={() => setView(view === 'std' ? 'ask' : 'std')}>기준</button><button type="button" disabled={!past.length} onClick={() => send({ undo: 1 })}>되돌리기</button>
+      <button type="button" className={'icb' + (dirty ? ' main' : '')} aria-label={dirty ? '저장' : '저장됨'} title={dirty ? '저장' : '저장됨'} onClick={save}><Icon n={dirty ? 'save' : 'saved'} /></button><button type="button" className="icb" aria-label="프로젝트 불러오기" title="프로젝트 불러오기" onClick={() => setDlg(true)}><Icon n="open" /></button><button type="button" onClick={toFile}>파일 저장</button><button type="button" onClick={pick}>파일 열기</button><button type="button" onClick={() => setView(view === 'std' ? 'ask' : 'std')}>기준</button><button type="button" disabled={!past.length} onClick={() => send({ undo: 1 })}>되돌리기</button>
       {user ? <><span className="who">{user.name}</span><button type="button" onClick={() => signOut()}>로그아웃</button></> : cloudReady && <button type="button" onClick={login}>구글 로그인</button>}</header>
     <input ref={file} type="file" hidden onChange={e => { const x = e.target.files[0]; if (x) onFile(x); e.target.value = ''; }} />
     {view === 'std' ? <Standards {...{ s, setStd, end }} reset={resetStd} edited={Object.keys(my).length > 0 || JSON.stringify(s.std) !== JSON.stringify(DEF)} back={() => go(q)} /> : <>

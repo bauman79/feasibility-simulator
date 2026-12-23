@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { U, calc, val, stdOf, farOf, zoneOf, autoFloors, priceKey, sum, shares } from './engine.js';
-import { setKind } from './model.js';
+import { setKind, ZONES } from './model.js';
 import { KIND, OWN, HT, kindOf, modeOf } from './kinds.js';
 import { useState } from 'react';
 import { f, eok, floorNm } from './fmt.js';
@@ -72,15 +72,15 @@ const ALL = [
   { s: 1, k: '프로젝트', h: '어떤 땅을 검토하나요?', p: '이름과 대지면적만 있으면 시작할 수 있습니다.', hot: 'site',
     b: ({ s, up, end }) => <><div className="f"><label htmlFor="nm">프로젝트명</label><div className="box"><input id="nm" maxLength={60} autoComplete="off" style={{ fontSize: 21 }} value={s.nm} onChange={e => up(x => { x.nm = e.target.value; }, 'nm')} onBlur={end} /></div></div><div className="f"><label htmlFor="ar">대지면적</label><div className="box"><NumIn id="ar" value={s.area} on={v => up(x => { x.area = v || 0; }, 'area')} end={end} /><span>㎡</span></div></div></>,
     a: ({ s }) => (s.area ? <>약 <B>{f(s.area / 3.3058)}평</B>입니다.</> : { bad: '대지면적을 넣어 주세요.' }), l: ({ s }) => f(s.area) + '㎡' },
-  { s: 1, k: '용도지역', h: '용도지역은 무엇인가요?', p: '용적률과 건폐율의 상한을 정합니다. 서울시 도시계획 조례 값입니다.', hot: 'site',
-    b: ({ s, up }) => <Chips list={Object.entries(s.std.zones).map(([k, z]) => [k, z.nm])} cur={s.zone} on={v => up(x => { x.zone = v; x.far = null; })} />,
-    a: ({ s }) => <>용적률 <B>{f(zoneOf(s).far)}%</B>, 건폐율 <B>{f(zoneOf(s).bcr)}%</B>까지 지을 수 있습니다.</>, l: ({ s }) => zoneOf(s).nm },
+  { s: 1, k: '용도지역', h: '용도지역은 무엇인가요?', p: ({ s }) => (ZONES[4][2].includes(s.zone) ? '용적률과 건폐율의 상한을 정합니다. 서울에 없는 지역이라 시행령의 최대한도를 넣었습니다. 시·군 조례를 확인하세요.' : '용적률과 건폐율의 상한을 정합니다. 서울시 도시계획 조례 값입니다.'), hot: 'site',
+    b: ({ s, up }) => { const g = ZONES.findIndex(z => z[2].includes(s.zone)), set = v => up(x => { x.zone = v; x.far = null; }); return <><div className="lb">갈래</div><Chips list={ZONES.map(([n], i) => [i, n])} cur={g} on={i => { if (i !== g) set(ZONES[i][1]); }} /><div className="lb">{ZONES[g][0]}지역</div><Chips list={ZONES[g][2].map(k => [k, s.std.zones[k].nm])} cur={s.zone} on={set} /></>; },
+    a: ({ s }) => <>용적률 <B>{f(zoneOf(s).far)}%</B>, 건폐율 <B>{f(zoneOf(s).bcr)}%</B>까지 지을 수 있습니다. 지을 수 있는 용도와 높이는 지역마다 다르니 따로 확인하세요.</>, l: ({ s }) => zoneOf(s).nm },
   { s: 1, k: '토지비', h: '땅값은 얼마로 보나요?', p: ({ s }) => (modeOf(s) === 'pub' ? '사야 하는 땅이면 단가를 넣으세요. 이미 가진 공유지면 0으로 둡니다.' : '매입가나 감정가를 넣으세요. 이미 가진 땅이라도 시세를 넣어야 제대로 비교할 수 있습니다.'), hot: 'land',
     b: ({ s, up, end }) => <div className="f"><label htmlFor="ld"><span>토지 단가</span><small>{py(s.land)}</small></label><div className="box"><NumIn id="ld" value={s.land} on={v => up(x => { x.land = v || 0; }, 'land')} end={end} /><span>만원/㎡</span></div></div>,
     a: ({ s, c }) => (s.land ? <>취득세를 더해 <B>{eok(c.land + c.tax)}</B>이고, 총사업비의 {f((c.land + c.tax) / (c.cost || 1) * 100)}%입니다.</> : <>토지비 없이 계산하고 있습니다.</>), l: ({ c }) => eok(c.land) },
   { s: 2, m: 'dev sh', k: '용적률', h: '얼마나 크게 지을까요?', p: '용적률을 움직이면 연면적과 층수가 바로 바뀝니다.', hot: 'bld',
     b: ({ s, c, up, end }) => (s.fl ? <p className="note" style={{ margin: '0 0 16px' }}>층별 면적을 직접 넣어 용적률이 {f(c.far)}%로 정해졌습니다. 바꾸려면 다음 질문에서 층별 면적을 고치세요.</p>
-      : <div className="f"><label htmlFor="fr"><span>목표 용적률</span><small>{s.far == null ? '상한 적용' : `상한 ${f(zoneOf(s).far)}%`}</small></label><div className="box"><NumIn id="fr" value={farOf(s)} on={v => up(x => { x.far = v; }, 'far')} end={end} /><span>%</span></div><input type="range" min={50} max={zoneOf(s).far} step={5} value={farOf(s)} aria-label="목표 용적률 조절" onChange={e => up(x => { x.far = +e.target.value; }, 'far')} onPointerUp={end} onBlur={end} /></div>),
+      : <div className="f"><label htmlFor="fr"><span>목표 용적률</span><small>{s.far == null ? '상한 적용' : `상한 ${f(zoneOf(s).far)}%`}</small></label><div className="box"><NumIn id="fr" value={farOf(s)} on={v => up(x => { x.far = v; }, 'far')} end={end} /><span>%</span></div><input type="range" min={Math.min(50, zoneOf(s).far / 5)} max={zoneOf(s).far} step={5} value={farOf(s)} aria-label="목표 용적률 조절" onChange={e => up(x => { x.far = +e.target.value; }, 'far')} onPointerUp={end} onBlur={end} /></div>),
     a: ({ s, c, up }) => (isOver(s, c) ? { bad: `${zoneOf(s).nm} 상한 ${f(zoneOf(s).far)}%를 넘었습니다.`, fix: s.fl ? null : ['상한으로 낮추기', () => up(x => { x.far = null; })] } : <>지상 연면적 <B>{f(c.gfa)}㎡</B>입니다.</>), l: ({ c }) => f(c.far) + '%' },
   { s: 2, m: 'pub', k: '연면적', h: '얼마나 크게 지을까요?', p: '주차장을 뺀 연면적입니다. 시설 규모에 맞춰 처음 값을 넣어 두었습니다.', hot: 'bld',
     b: ({ s, c, up, end }) => <>{!s.fl && <div className="f"><label htmlFor="gf"><span>지상 연면적</span><small>용적률 {f(c.far)}%</small></label><div className="box"><NumIn id="gf" value={Math.round(c.gfa)} on={v => up(x => { x.far = v == null || !x.area ? null : v / x.area * 100; }, 'far')} end={end} /><span>㎡</span></div></div>}<Floors {...{ s, c, up, end }} /></>,
