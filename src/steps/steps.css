@@ -60,3 +60,7 @@ header .new{border:1.5px solid var(--ink);background:var(--ink);color:var(--bg);
 header .icb{display:grid;place-items:center;min-width:44px;min-height:44px;margin-inline:-10px}
 header .ic{display:block;width:24px;height:24px;max-width:none}
 .std label small{color:var(--mut);font-weight:400;white-space:nowrap}
+
+.by{display:block;margin-top:18px;max-width:420px}.by span{display:block;font-size:14px;color:var(--mut)}.by input{width:100%;font:inherit;font-size:17px;padding:8px 0;border:0;border-bottom:1px solid var(--ink);background:none;color:inherit;border-radius:0}
+.go.end{flex-wrap:wrap}.go.end .n{order:-1;flex:1 0 100%;max-width:none}.go.end button{flex:1 0 auto}
+@media(max-width:520px){.cap{flex-wrap:wrap;gap:0 14px;padding-bottom:6px}.cap h2{flex:1 0 100%}}

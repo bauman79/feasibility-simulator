@@ -1,16 +1,17 @@
 import { Icon } from './ui.jsx';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { calc, verdict, noIrr } from './engine.js';
-import { blank, example, setKind, clean, copy, makeStd, putAt, getAt, DEF } from './model.js';
+import { blank, example, clean, copy, makeStd, putAt, getAt, DEF } from './model.js';
 import { qs, stepNames } from './questions.jsx';
-import Result, { VERDICT, headline, why } from './Result.jsx';
+import Result from './Result.jsx';
+import { VERDICT, headline, why } from './tables.js';
 import Standards from './Standards.jsx';
 import { picture } from './picture.js';
 import { f, eok, pct } from './fmt.js';
 import { cloudReady, onUser, signIn, signOut, saveStep, listSteps, loadStep, deleteStep } from '../firebase.js';
 import './steps.css';
 
-const KEY = 'fs-steps', LIST = 'fs-steps-list', STD = 'fs-steps-std';
+const KEY = 'fs-steps', LIST = 'fs-steps-list', STD = 'fs-steps-std', BY = 'fs-steps-by';
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } };
 const newId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -26,7 +27,8 @@ const start = () => { const x = read(KEY), d = unpack(x); if (d?.s.ex) d.s.std =
 function reduce(st, a) {
   if (a.end) return st.tag ? { ...st, tag: null } : st;
   if (a.undo) return st.past.length ? { cur: st.past.at(-1), past: st.past.slice(0, -1), tag: null } : st;
-  if (a.id !== undefined) return { ...st, cur: { ...st.cur, id: a.id } };
+  // 저장 번호는 같은 프로젝트의 되돌리기 기록에도 함께 적어, 되돌린 뒤 저장해도 사본이 생기지 않게 한다
+  if (a.id !== undefined) { const to = x => (x.sid === a.sid ? { ...x, id: a.id } : x); return { ...st, cur: to(st.cur), past: st.past.map(to) }; }
   const cur = a.fn(st.cur); if (cur === st.cur) return st;
   return { cur, past: a.tag && a.tag === st.tag ? st.past : [...st.past.slice(-59), st.cur], tag: a.tag || null };
 }
@@ -36,6 +38,7 @@ function Pic({ s, c, hot }) {
   return <svg ref={ref} role="img" aria-label="건물 용도 구성과 비용·수입 비교" dangerouslySetInnerHTML={{ __html: z[0] ? picture(s, c, hot, z[0], z[1]) : '' }} />;
 }
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+let sid = 0;                                              // 열어 둔 프로젝트를 구분하는 번호
 const fileNm = s => (s.nm || '사업성검토').replace(/[\\/:*?"<>|]/g, ' ').trim() || '사업성검토';
 
 function Projects({ user, curId, onOpen, onNew, onExample, onPick, onExport, close, say, forget }) {
@@ -56,31 +59,34 @@ function Projects({ user, curId, onOpen, onNew, onExample, onPick, onExport, clo
 export default function Steps() {
   const [st, send] = useReducer(reduce, null, start), { cur, past } = st, { s, alts, id } = cur;
   const [q0, setQ] = useState(() => { const n = read(KEY)?.q; return Number.isInteger(n) ? Math.min(qs(s).length - 1, Math.max(0, n)) : 0; }), [seen, setSeen] = useState(() => Math.min(qs(s).length - 1, read(KEY)?.seen || q0));
-  const [view, setView] = useState('ask'), [dlg, setDlg] = useState(false), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [user, setUser] = useState(null), [my, setMy] = useState(() => read(STD, {})), [saved, setSaved] = useState(null);
-  const h1 = useRef(null), file = useRef(null), c = useMemo(() => calc(s), [s]), Q = qs(s), LAST = Q.length - 1, q = Math.min(q0, LAST), o = Q[q], dev = c.md === 'dev';
-  useEffect(() => onUser(setUser), []);
+  const [view, setView] = useState('ask'), [dlg, setDlg] = useState(false), [msg, setMsg] = useState(''), [busy, setBusy] = useState(''), [by, setBy] = useState(() => String(read(BY, ''))), [user, setUser] = useState(null), [my, setMy] = useState(() => read(STD, {})), [saved, setSaved] = useState(null);
+  const h1 = useRef(null), file = useRef(null), saving = useRef(false), c = useMemo(() => calc(s), [s]), Q = qs(s), LAST = Q.length - 1, q = Math.min(q0, LAST), o = Q[q], dev = c.md === 'dev';
+  useEffect(() => onUser(u => { setUser(u); setSaved(null); }), []);
   useEffect(() => { write(KEY, { ...pack(cur), id: cur.id, q, seen }); }, [cur, q, seen]);
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(''), 5000); return () => clearTimeout(t); }, [msg]);
 
-  const up = (fn, tag) => send({ tag, fn: d => { const x = copy(d.s); fn(x); x.ex = d.s.ex && !tag?.startsWith('nm'); return { ...d, s: x }; } });
+  const up = (fn, tag) => send({ tag, fn: d => { const x = copy(d.s); fn(x); x.ex = d.s.ex && (x.kind !== d.s.kind || ['nm', 'area', 'land', 'zone'].every(k => x[k] === d.s[k])); return { ...d, s: x }; } });
   const put = (k, v, live) => up(x => { if (v == null) delete x.ov[k]; else x.ov[k] = v; }, live ? k : null), end = () => send({ end: 1 });
   const go = n => { end(); setQ(n); setSeen(x => Math.max(x, n)); setView('ask'); window.scrollTo({ top: 0 }); requestAnimationFrame(() => h1.current?.focus({ preventScroll: true })); };
   const setStd = (k, v) => { const d = getAt(DEF, k), n = v ?? d, m = { ...my }; if (n === d) delete m[k]; else m[k] = n; setMy(m); write(STD, m); send({ tag: 'std' + k, fn: x => { const y = copy(x.s); putAt(y.std, k, n); return { ...x, s: y }; } }); };
   const resetStd = () => { setMy({}); write(STD, {}); send({ fn: x => ({ ...x, s: { ...copy(x.s), std: makeStd() } }) }); setMsg('기준을 처음 값으로 되돌렸습니다.'); };
-  const keep = () => { send({ fn: d => { let n = 1; while (d.alts.some(a => a.n === `${n}안`)) n++; return { ...d, alts: [...d.alts.slice(-2), { n: `${n}안`, s: copy(d.s) }] }; } }); setMsg('지금 안을 대안 비교에 넣었습니다.'); if (q !== LAST) go(LAST); };
-  const load = (d, pid, file0) => { send({ fn: () => ({ ...d, id: pid }) }); setSaved(pid ? { s: d.s, alts: d.alts } : null); setDlg(false); const n = qs(d.s).length - 1; setSeen(pid !== null || d.s.area ? n : 0); go(pid || file0 ? n : 0); };
-  // 고른 유형은 두고 빈 프로젝트로 시작한다. 되돌리기로 돌아올 수 있다.
-  const fresh = () => { send({ fn: () => ({ s: s.kind ? setKind(blank(my), s.kind) : blank(my), alts: [], id: null }) }); setSaved(null); setDlg(false); const n = s.kind ? 1 : 0; setSeen(n); go(n); setMsg('빈 프로젝트로 시작합니다. 되돌리기를 누르면 이전 내용으로 돌아갑니다.'); };
+  const keep = () => { const full = alts.length > 2 && alts[0].n; send({ fn: d => { let n = 1; while (d.alts.some(a => a.n === `${n}안`)) n++; return { ...d, alts: [...d.alts.slice(-2), { n: `${n}안`, s: copy(d.s) }] }; } }); setMsg('지금 안을 대안 비교에 넣었습니다.' + (full ? ` 대안은 3개까지라 가장 먼저 넣은 ${full}을 뺐습니다. 되돌리기로 살릴 수 있습니다.` : '')); if (q !== LAST) go(LAST); };
+  const load = (d, pid, file0) => { send({ fn: () => ({ ...d, id: pid, sid: ++sid }) }); setSaved(pid ? { s: d.s, alts: d.alts } : null); setDlg(false); const n = qs(d.s).length - 1; setSeen(pid !== null || d.s.area ? n : 0); go(pid || file0 ? n : 0); };
+  // 빈 프로젝트로 유형부터 고른다. 되돌리기로 돌아올 수 있다.
+  const fresh = () => { send({ fn: () => ({ s: blank(my), alts: [], id: null, sid: ++sid }) }); setSaved(null); setDlg(false); setSeen(0); go(0); setMsg('빈 프로젝트입니다. 유형부터 고르세요. 되돌리기를 누르면 이전 내용으로 돌아갑니다.'); };
   const save = async () => {
+    if (saving.current) return; saving.current = true;
     const pid = id || newId(), nm = s.nm || '이름 없는 프로젝트', now = cur;
     try {
       if (user) await saveStep(user.uid, pid, nm, pack(now));
       else { const l = read(LIST, {}); l[pid] = { name: nm, at: Date.now(), data: pack(now) }; if (!write(LIST, l)) throw new Error('브라우저 저장 공간이 부족합니다.'); }
-      send({ id: pid }); setSaved({ s: now.s, alts: now.alts }); setMsg(user ? '내 계정에 저장했습니다.' : '이 브라우저에 저장했습니다.');
+      send({ id: pid, sid: now.sid }); setSaved({ s: now.s, alts: now.alts }); setMsg(user ? '내 계정에 저장했습니다.' : '이 브라우저에 저장했습니다.');
     } catch (e) { setMsg('저장하지 못했습니다. ' + (e.code === 'permission-denied' ? '클라우드 보안 규칙이 새 저장 위치를 막고 있습니다. 위의 파일 저장으로 보관하세요.' : e.message)); }
+    saving.current = false;
   };
   const onFile = async x => { try { const j = JSON.parse(await x.text()), d = unpack(j); if (d) { load(d, null, true); setMsg('파일을 열었습니다. 계속 쓰려면 저장하세요.'); } else setMsg(j?.payload ? '예전 앱에서 만든 파일이라 여기서는 열 수 없습니다. 주소 끝에 #old를 붙이면 예전 앱이 열립니다.' : '이 앱에서 만든 프로젝트 파일이 아닙니다.'); } catch { setMsg('파일을 읽을 수 없습니다.'); } };
-  const excel = async () => { setBusy(true); try { const m = await import('./exportXlsx.js'); download(new Blob([await m.build(s)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fileNm(s) + ' 사업성검토.xlsx'); } catch (e) { setMsg('엑셀을 만들지 못했습니다. ' + e.message); } setBusy(false); };
+  const excel = async () => { setBusy('xls'); try { const m = await import('./exportXlsx.js'); download(new Blob([await m.build(s)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fileNm(s) + ' 사업성검토.xlsx'); } catch (e) { setMsg('엑셀을 만들지 못했습니다. ' + e.message); } setBusy(''); };
+  const pdf = async () => { setBusy('pdf'); try { const m = await import('./exportPdf.js'); download(new Blob([await m.build(s, alts, { by: by.trim() })], { type: 'application/pdf' }), m.reportName(s)); setMsg('사업성 검토 보고서를 PDF로 저장했습니다.'); } catch (e) { setMsg('보고서를 만들지 못했습니다. ' + e.message); } setBusy(''); };
   const toFile = () => { download(new Blob([JSON.stringify(pack(cur))], { type: 'application/json' }), fileNm(s) + '.fs'); setMsg('내려받기 폴더에 프로젝트 파일을 저장했습니다.'); }, pick = () => file.current.click();
   const login = async () => { try { await signIn(); } catch (e) { if (!/popup-closed|cancelled/.test(e.code || '')) setMsg('로그인하지 못했습니다. ' + e.message); } };
   const x = { s, c, up, put, end }, ans = q < LAST ? o.a(x) : null, bad = ans?.bad, dirty = !saved || saved.s !== s || saved.alts !== alts;
@@ -93,17 +99,18 @@ export default function Steps() {
     {view === 'std' ? <Standards {...{ s, setStd, end }} reset={resetStd} edited={Object.keys(my).length > 0 || JSON.stringify(s.std) !== JSON.stringify(DEF)} back={() => go(q)} /> : <>
       <nav aria-label="단계">{stepNames(s).map((n, k) => <button type="button" key={n} className={k === o.s ? 'now' : k < o.s ? 'past' : ''} aria-current={k === o.s ? 'step' : undefined} onClick={() => go(Q.findIndex(y => y.s === k))}>{n}</button>)}</nav>
       <main><div>
-        {q === LAST ? <form onSubmit={e => e.preventDefault()}><h1 ref={h1} tabIndex={-1} className={c.mg < 0 || !s.area ? 'no' : ''}>{headline(s, c)}</h1><p className="help" style={{ fontSize: 17, color: 'var(--ink)' }}>{s.area ? why(s, c) : '첫 질문으로 돌아가 대지면적을 넣으면 결과를 볼 수 있습니다.'}</p><div className="go"><button type="button" onClick={() => go(s.area ? q - 1 : 0)}>이전</button><button type="button" className="n" disabled={busy || !s.area} onClick={excel}>{busy ? '만드는 중' : '엑셀로 내보내기'}</button></div></form>
+        {q === LAST ? <form onSubmit={e => e.preventDefault()}><h1 ref={h1} tabIndex={-1} className={c.mg < 0 || !s.area ? 'no' : ''}>{headline(s, c)}</h1><p className="help" style={{ fontSize: 17, color: 'var(--ink)' }}>{s.area ? why(s, c) : '첫 질문으로 돌아가 대지면적을 넣으면 결과를 볼 수 있습니다.'}</p><div className="go end"><button type="button" onClick={() => go(s.area ? q - 1 : 0)}>이전</button><button type="button" disabled={!!busy || !s.area} onClick={excel}>{busy === 'xls' ? '만드는 중' : '엑셀로 내보내기'}</button><button type="button" className="n" disabled={!!busy || !s.area} onClick={pdf}>{busy === 'pdf' ? '만드는 중' : '보고서 PDF 저장'}</button></div>
+          {s.area > 0 && <label className="by"><span>보고서에 넣을 작성 기관(선택)</span><input type="text" maxLength={40} value={by} onChange={e => { setBy(e.target.value); write(BY, e.target.value); }} /></label>}</form>
           : <form onSubmit={e => { e.preventDefault(); go(q + 1); }}><h1 ref={h1} tabIndex={-1}>{o.h}</h1><p className="help">{typeof o.p === 'function' ? o.p(x) : o.p}</p><div key={q}>{o.b(x)}</div>
             <div className={'ans' + (bad ? ' bad' : '')} aria-live="polite"><p>{bad || ans}</p>{ans?.fix && <div className="chips"><button type="button" onClick={ans.fix[1]}>{ans.fix[0]}</button></div>}</div>
-            <div className="go">{q > 0 && <button type="button" onClick={() => go(q - 1)}>이전</button>}<button className="n">{q === LAST - 1 ? '결과 보기' : '다음'}</button></div></form>}
+            <div className="go">{q > 0 && <button type="button" onClick={() => go(q - 1)}>이전</button>}<button className="n" disabled={!s.kind}>{q === LAST - 1 ? '결과 보기' : '다음'}</button></div></form>}
         {q < LAST && (q > 0 || seen > 0) && <section id="log"><h2>지금까지 답한 것</h2>{Q.slice(0, LAST).map((y, k) => k <= seen && k !== q && <button type="button" key={y.k} onClick={() => go(k)}><span>{y.k}</span><b>{y.l(x)}</b><i>고치기</i></button>)}</section>}
       </div>
       <div className="pic"><Pic s={s} c={c} hot={o.hot} /><div className="key" aria-live="polite">{[['판정', s.area ? (dev ? VERDICT : { good: '충족', maybe: '보완 필요', hard: '부족' })[verdict(s, c)] : '입력 전', c.mg < 0], dev ? ['이익률', pct(c.mg), c.mg < 0] : ['NPV', eok(c.npv), c.npv < 0], ['B/C', f(c.bc, 2), c.bc < 1], ['IRR(연)', c.irr == null ? noIrr(c) : pct(c.irr), c.irr == null || c.irr < 0]].map(([n, v, b]) => <div key={n}><span>{n}</span><b className={b ? 'no' : ''}>{v}</b></div>)}</div>
         {s.ex && <p className="note">예시 값입니다. 위의 새로 시작하기를 누르면 내 프로젝트를 처음부터 입력합니다.</p>}</div></main>
-      {q === LAST && s.area > 0 && <Result {...{ s, c, alts, keep, go, excel, busy, toFile }} open={i => { send({ fn: d => ({ ...d, s: copy(d.alts[i].s) }) }); setMsg(`${alts[i].n}을 열었습니다. 되돌리기로 돌아갈 수 있습니다.`); }} del={i => send({ fn: d => ({ ...d, alts: d.alts.filter((_, j) => j !== i) }) })} />}
+      {q === LAST && s.area > 0 && <Result {...{ s, c, alts, keep, go, excel, pdf, busy, toFile }} open={i => { send({ fn: d => ({ ...d, s: copy(d.alts[i].s) }) }); setMsg(`${alts[i].n}을 열었습니다. 되돌리기로 돌아갈 수 있습니다.`); }} del={i => send({ fn: d => ({ ...d, alts: d.alts.filter((_, j) => j !== i) }) })} />}
     </>}
-    {dlg && <Projects {...{ user }} onPick={() => { setDlg(false); pick(); }} curId={id} say={setMsg} close={() => setDlg(false)} forget={pid => { if (pid === id) { send({ id: null }); setSaved(null); } }} onOpen={load} onNew={fresh} onExample={() => load({ s: example(my, s.kind || 'mix'), alts: [] }, null)} onExport={toFile} />}
+    {dlg && <Projects {...{ user }} onPick={() => { setDlg(false); pick(); }} curId={id} say={setMsg} close={() => setDlg(false)} forget={pid => { if (pid === id) { send({ id: null, sid: cur.sid }); setSaved(null); } }} onOpen={load} onNew={fresh} onExample={() => load({ s: example(my, s.kind || 'mix'), alts: [] }, null)} onExport={toFile} />}
     {msg && <div className="msg" role="status">{msg}</div>}
   </>;
 }

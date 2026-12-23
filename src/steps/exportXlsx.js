@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { U, calc, val, zoneOf, farOf, parkPer, supervTable, designTable, sum, SALE_IN, LIM } from './engine.js';
+import { U, calc, val, zoneOf, farOf, parkPer, supervTable, designTable, transCut, sum, SALE_IN, LIM } from './engine.js';
 import { HT, OWN, kindOf } from './kinds.js';
 import { floorNm } from './fmt.js';
 
@@ -49,14 +49,14 @@ export async function build(s) {
   r++; grp(pub ? '이용과 운영' : '분양·임대 운영');
   if (dev) list([['분양률', 'sr', '%'], ['분양 경비', 'sell', '%'], ['공실률', 'vac', '%'], ['운영비', 'opex', '%'], ['보증금', 'dep', '개월분'], ['임대료 상승률', 'grow', '%'], ['상승 주기', 'growY', '년'], ['보유 기간', 'hold', '년'], ['환원율(Cap Rate)', 'cap', '%']]);
   if (sh) list([['주변 시세', 'mkt', '만원/㎡'], ['전세가율', 'jr', '%'], ['월세 임대 보증금', 'rd', '만원/㎡'], ['분양전환 시점', 'cv', '년'], ['분양전환가', 'cvR', '시세 %'], ['분양률', 'sr', '%'], ['분양 경비', 'sell', '%'], ['공실률', 'vac', '%'], ['그 밖의 운영비', 'opex', '%'], ['수선유지비', 'maint', '건축비 %/년'], ['상가 보증금', 'dep', '개월분'], ['임대료·보증금 상승률', 'grow', '%'], ['운영비용 상승률', 'growC', '%'], ['상승 주기', 'growY', '년'], ['운영 기간', 'hold', '년'], ['지가 상승률', 'landUp', '%/년'], ['토지 잔존가치', 'landRes', '%']]);
-  if (sh) inp('물가 반영', 'infl', s.real ? v('gdp') : 0, '%/년', '불변가는 0');
+  if (sh) inp('물가 반영', 'infl', s.real ? v('gdp') : 0, '%/년', '불변가는 0, 할인율에도 함께 적용');
   if (pub) { list([['연 이용객', 'vis', '명/㎡'], ['입장료', 'ticket', '원/명'], ['부대수입', 'anc', '원/명'], ['이용자 편익', 'ben', '원/명'], ['대관·임대 수입', 'rent', '만원/㎡·년'], ['운영비', 'op', '만원/㎡·년'], ['이용객 증가율', 'grow', '%'], ['운영비 증가율', 'growC', '%'], ['증가 주기', 'growY', '년'], ['운영 기간', 'hold', '년'], ['건물 잔존가치', 'res', '공사비 %'], ['토지 잔존가치', 'landRes', '%']]); inp('분양률', 'sr', 100, '%', '쓰지 않음'); inp('분양 경비', 'sell', 0, '%', '쓰지 않음'); }
   r++; grp('일정·자금'); list([['인허가·준비', 'pre', '개월'], ['공사', 'mon', '개월']]);
   if (dev) list([['자기자본 비율', 'eq', '%'], ['대출 금리', 'rate', '%'], ['대출 수수료', 'fee', '%'], ['할인율', 'dr', '%'], ['목표 이익률', 'goal', '%']]);
   if (sh) { list([['자체자금', 'eq', '%'], ['주택도시기금', 'fundR', '%'], ['기금 금리', 'fundI', '%'], ['공사채 금리', 'bondI', '%'], ['수수료', 'fee', '%'], ['보조금', 'grant', '만원/세대'], ['할인율', 'dr', '%']]); inp('평균 금리', 'rate', F('IF({eq}<100,(MIN({fundR},100-{eq})*{fundI}+(100-{eq}-MIN({fundR},100-{eq}))*{bondI})/(100-{eq}),0)', c.rate0), '%', '기금과 공사채의 평균'); }
   if (pub) { list([['국비·시도비', 'grant', '%'], ['할인율', 'dr', '%']]); inp('자체예산', 'eq', 100, '%', '대출 없음'); inp('대출 금리', 'rate', 0, '%', '쓰지 않음'); inp('대출 수수료', 'fee', 0, '%', '쓰지 않음'); }
   r++; grp('세금'); [['토지 취득세', 'tax.land'], ['건물 취득세', 'tax.build'], ['건물 과표 비율', 'tax.baseB'], ['건물 재산세율', 'tax.holdB'], ['토지 과표 비율', 'tax.baseL'], ['토지 재산세율', 'tax.holdL']].forEach(([n, k]) => inp(n, k, v(k), '%'));
-  r++; grp('부담금'); [['하수도 단가', 'sewer', '원/㎥'], ['상수도 단가', 'water', '원/㎡'], ['광역교통 표준건축비', 'stdHouse', '원/㎡'], ['광역교통 부과율', 'transR', '%'], ['광역교통 경감', 'transCut', '%'], ['학교용지 요율', 'schoolR', '%'], ['과밀·미술작품 표준건축비', 'stdCrowd', '원/㎡'], ['과밀 업무·복합 기준면적', 'crowdMinO', '㎡'], ['과밀 판매 기준면적', 'crowdMinS', '㎡'], ['과밀 기초공제', 'crowdFree', '㎡'], ['과밀 기준면적까지', 'crowdLo', '%'], ['과밀 기준면적 초과', 'crowdR', '%'], ['미술작품 공동주택', 'artH', '%'], ['미술작품 비주거 2만㎡까지', 'artN', '%'], ['미술작품 비주거 초과', 'artN2', '%'], ['미술작품 국가·지자체', 'artP', '%'], ['지역난방', 'heat', '원/㎡'], ['도시가스', 'gas', '원/㎡']].forEach(([n, k, u]) => inp(n, 'chg.' + k, v('chg.' + k), u));
+  r++; grp('부담금'); [['하수도 단가', 'sewer', '원/㎥'], ['상수도 단가', 'water', '원/㎡'], ['광역교통 표준건축비', 'stdHouse', '원/㎡'], ['광역교통 부과율', 'transR', '%'], ['광역교통 경감', 'transCut', '%'], ['학교용지 요율', 'schoolR', '%'], ['과밀·미술작품 표준건축비', 'stdCrowd', '원/㎡'], ['과밀 업무·복합 기준면적', 'crowdMinO', '㎡'], ['과밀 판매 기준면적', 'crowdMinS', '㎡'], ['과밀 기초공제', 'crowdFree', '㎡'], ['과밀 기준면적까지', 'crowdLo', '%'], ['과밀 기준면적 초과', 'crowdR', '%'], ['미술작품 공동주택', 'artH', '%'], ['미술작품 비주거 2만㎡까지', 'artN', '%'], ['미술작품 비주거 초과', 'artN2', '%'], ['미술작품 국가·지자체', 'artP', '%'], ['지역난방', 'heat', '원/㎡'], ['도시가스', 'gas', '원/㎡']].forEach(([n, k, u]) => inp(n, 'chg.' + k, k === 'transCut' ? transCut(s) : v('chg.' + k), u));
   // 요율표
   ['공사비(억원)', '설계(%)', '공사비(억원)', '감리(%)'].forEach((t, i) => { const e = put(S1, 'FGHI'[i] + 4, t, { b: 1, al: 'center' }); e.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFEFEB' } }; });
   const dt = designTable(s), st = supervTable(s), t0 = 5;
@@ -151,7 +151,7 @@ export async function build(s) {
   S4.views = [{ state: 'frozen', xSplit: 1, ySplit: h, showGridLines: false }];
 
   // ── 민감도 ──
-  const PV = (x, dr = '{dr}') => `SUMPRODUCT(${x}/(1+${dr}/100)^(${g('A')}/4))`;
+  const PV = (x, dr = '{dr}') => `SUMPRODUCT(${x}/((1+${dr}/100)${sh ? '*(1+{infl}/100)' : ''})^(${g('A')}/4))`;
   if (dev) {
   title(S5, 'NOI 민감도', '준공 시점의 임대 자산가치(만원)입니다.');
   const caps = [-1, -0.5, 0, 0.5, 1]; head(S5, 4, ['NOI 변화', 'NOI', '', '', '', '', '']); put(S5, 'A5', '환원율(%)'); put(S5, 'B5', '');

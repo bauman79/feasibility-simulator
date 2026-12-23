@@ -2,6 +2,7 @@
 import { U, calc, val, stdOf, farOf, zoneOf, autoFloors, priceKey, sum, shares } from './engine.js';
 import { setKind, ZONES } from './model.js';
 import { KIND, OWN, HT, kindOf, modeOf } from './kinds.js';
+import { isOver } from './tables.js';
 import { useState } from 'react';
 import { f, eok, floorNm } from './fmt.js';
 import { NumIn, Field, Chips } from './ui.jsx';
@@ -12,7 +13,6 @@ const LV = [[0.9, '절감'], [1, '보통'], [1.15, '고급']];
 const py = x => `평당 ${f(x * 3.3058)}만원`, B = ({ children }) => <strong>{children}</strong>;
 const used = c => U.map((_, u) => u).filter(u => c.allU[u] > 0);
 const anySale = (s, c) => used(c).some(u => s.sm[u]), anyRent = (s, c) => used(c).some(u => !s.sm[u]);
-export const isOver = (s, c) => c.far > zoneOf(s).far + 0.05;
 // 하나를 바꾸면 나머지가 비율대로 따라와 합계가 늘 100이 된다.
 const spread = (w, k, v, us) => { const o = 100 - w[k], j0 = us.find(j => j !== k); return w.map((y, j) => (j === k ? v : o > 0.01 ? y / o * (100 - v) : j === j0 ? 100 - v : 0)); };
 const Mix = ({ id, names, us, w, set, end, note }) => <div style={{ marginBottom: 14 }}>{us.map(k => <div className={'mix' + (id === 'ht' ? ' wd' : '')} key={k}><label htmlFor={id + k}>{names[k]}</label><input id={id + k} type="range" min={0} max={100} value={w[k]} disabled={us.length < 2} onChange={e => set(spread(w, k, +e.target.value, us), id + k)} onPointerUp={end} onBlur={end} /><b>{f(w[k])}%</b><span>{note(k)}</span></div>)}</div>;
@@ -138,7 +138,7 @@ const ALL = [
   { s: 5, m: 'sh pub', k: '분석 기준', h: '어떤 기준으로 평가하나요?', p: ({ s }) => (modeOf(s) === 'pub' ? '편익이 비용보다 크면(B/C 1 이상) 경제성이 있다고 봅니다.' : 'NPV가 0 이상이면 재무성이 있다고 봅니다.'), hot: 'gap',
     b: ({ s, up, put, end }) => <><Field {...{ s, put, end }} k="dr" l="할인율" u="%" range={[1, 10, 0.5]} />{modeOf(s) === 'pub' ? <><Field {...{ s, put, end }} k="hold" l="운영 기간" u="년" range={[10, 50, 5]} /><div className="two"><Field {...{ s, put, end }} k="res" l="건물 잔존가치" u="공사비 %" sm /><Field {...{ s, put, end }} k="landRes" l="토지 잔존가치" u="%" sm /></div></>
       : <><div className="lb">물가 반영</div><Chips list={[[0, '불변가'], [1, '경상가']]} cur={s.real} on={v => up(x => { x.real = v; })} />{s.real > 0 && <div className="two"><Field {...{ s, put, end }} k="gdp" l="GDP 디플레이터" u="%/년" sm /></div>}</>}</>,
-    a: ({ s, c }) => <>B/C <B>{f(c.bc, 2)}</B>, NPV <B>{eok(c.npv)}</B>입니다.{s.real > 0 && ' 경상가는 모든 금액에 물가를 곱하므로 할인율도 물가를 넣은 값인지 확인하세요.'}</>, l: ({ s }) => `할인율 ${f(val(s, 'dr'), 1)}%${s.real ? ', 경상가' : ''}` },
+    a: ({ s, c }) => <>B/C <B>{f(c.bc, 2)}</B>, NPV <B>{eok(c.npv)}</B>입니다.{s.real > 0 && ` 경상가는 할인율에도 물가를 넣어 ${f(c.drN, 2)}%로 계산합니다. 그래서 NPV는 불변가와 같고 IRR만 높게 나옵니다.`}</>, l: ({ s }) => `할인율 ${f(val(s, 'dr'), 1)}%${s.real ? ', 경상가' : ''}` },
   { s: 5, m: 'dev', k: '목표', h: '이익이 얼마나 나야 하나요?', p: '총사업비 대비 이익률이 목표를 넘고 NPV가 0보다 크면 사업 가능으로 봅니다.', hot: 'gap',
     b: ({ s, put, end }) => <><Field {...{ s, put, end }} k="goal" l="목표 이익률" u="%" range={[0, 30, 1]} /><div className="two"><Field {...{ s, put, end }} k="dr" l="할인율" u="%" sm /></div></>,
     a: ({ s, c }) => <>이익 <B>{eok(val(s, 'goal') / 100 * c.cost)}</B>이 기준이고, 지금은 {eok(c.profit)}입니다.</>, l: ({ s }) => `이익률 ${f(val(s, 'goal'))}%, 할인율 ${f(val(s, 'dr'), 1)}%` },

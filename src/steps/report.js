@@ -1,0 +1,257 @@
+// 사업성 검토 보고서(PDF, A4 세로). 글자는 그림이 아니라 진짜 글자라서 찾기와 복사가 된다.
+// 문체는 개조식 명사형, 위계는 1. → 1) → - 를 지킨다. 표의 금액은 백만원.
+import { PDFDocument, rgb } from 'pdf-lib';
+import fontkit from '@pdf-lib/fontkit';
+import { U, calc, val, stdOf, zoneOf, sum, yearly, solve, verdict, noIrr } from './engine.js';
+import { DEF, GROUPS, ST, CHECKED, groupsFor, getAt } from './model.js';
+import { HT, OWN, kindOf, modeOf } from './kinds.js';
+import { NOIS, CAPS, DRS, kpis, sens, limits, grid, isOver } from './tables.js';
+import { f, eok, pct, floorNm } from './fmt.js';
+
+const W = 595.28, H = 841.89, L = 56, R = W - 56, CW = R - L, TOP = H - 74, BOT = 62;
+const hex = h => rgb(...[1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255));
+const INK = hex('#111111'), MUT = hex('#5f5f5a'), LINE = hex('#d8d8d4'), FILL = hex('#efefeb'), P1 = hex('#dededa'), P2 = hex('#c9c9c4'), P3 = hex('#a3a39d'), HOT = hex('#ffe600'), BAD = hex('#b3261e');
+const mil = x => f(x / 100), red = (t, x) => (x < 0 ? { t, c: BAD } : t);
+const REGION = ['sewer', 'water', 'trans', 'heat', 'gas'];
+export const WORD = { dev: { good: '사업 가능', maybe: '조건부', hard: '사업 곤란' }, sh: { good: '재무성 확보', maybe: '보완 필요', hard: '재무성 부족' }, pub: { good: '경제성 확보', maybe: '보완 필요', hard: '경제성 부족' } };
+
+export const reportName = (s, d = new Date()) => `(${[d.getFullYear() % 100, d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('')})[${(s.nm || '이름 없는 프로젝트').replace(/[\\/:*?"<>|[\]]/g, ' ').trim()}]사업성검토보고서.pdf`;
+
+// 앱의 설명체 사유를 보고서의 명사형으로 바꾼다
+const NOUN = [['가 필요합니다', ' 필요'], ['이 필요합니다', ' 필요'], ['금액은 직접 넣습니다', '금액 별도 입력'], ['모두 냅니다', '모두 부과'], ['비과세입니다', '비과세'], ['이 아닙니다', '이 아님'], ['이 없습니다', '이 없음'], ['이면 고르세요', ' 여부 확인'], ['를 쓰면 고르세요', ' 사용 여부 확인'], ['이면 확인하세요', ' 여부 확인'], ['입니다', '']];
+export const noun = t => NOUN.reduce((q, [a, b]) => q.replaceAll(a, b), t);
+
+// 조건을 문장으로 적은 요약. 앱의 설명과 같은 계산을 쓴다.
+export function summary(s, c) {
+  const g = val(s, 'goal'), dev = c.md === 'dev', pub = c.md === 'pub', o = [];
+  if (dev) {
+    const big = [['토지비', c.land + c.tax], ['공사비', c.con]].sort((a, b) => b[1] - a[1])[0], p = solve(s, 'price', g, 0.1, 6), l = s.land ? solve(s, 'land', g, 0, 6) : null;
+    o.push(`총사업비 ${eok(c.cost)}원, ${[c.sale > 0 && '분양수입', c.value > 0 && '임대 자산가치'].filter(Boolean).join('과 ') || '수입'} ${c.sale > 0 && c.value > 0 ? '합계 ' : ''}${eok(c.all)}원으로 이익 ${eok(c.profit)}원(이익률 ${pct(c.mg)}) 예상.`, `총사업비 중 ${big[0]} 비중이 ${f(big[1] / (c.cost || 1) * 100)}%로 가장 큼.`);
+    if (c.mg >= g && c.npv >= 0) o.push(`목표 이익률 ${f(g)}% 충족.${p ? ` 분양가와 임대료가 ${f((1 - p) * 100, 1)}% 하락하는 범위까지 목표 유지 가능.` : ''}`);
+    else if (c.mg >= g) o.push(`이익률은 목표 ${f(g)}%를 충족하나, 할인율 ${f(val(s, 'dr'), 1)}% 기준 NPV는 ${eok(c.npv)}원으로 기간 단축 또는 초기 투입비 절감 필요.`);
+    else o.push(`목표 이익률 ${f(g)}% 도달에는 ${[p && `분양가와 임대료 ${f((p - 1) * 100, 1)}% 상승`, l && `토지 단가 ${f(s.land * l)}만원/㎡로 인하`].filter(Boolean).join(' 또는 ') || '수입 증대와 비용 절감 병행'} 필요.`);
+  } else {
+    const z = solve(s, pub ? 'vis' : 'price', 0, 0, 20), y = solve(s, 'con', 0, 0, 6), w = pub ? '이용객' : '분양가·시세·임대료';
+    o.push(`준공 후 ${f(c.H)}년 현재가치 기준 비용 ${eok(c.pvC)}원, ${pub ? '편익' : '수입'} ${eok(c.pvB)}원으로 순현재가치(NPV) ${eok(c.npv)}원, B/C ${f(c.bc, 2)}.`);
+    o.push(c.npv >= 0 ? `기준(NPV 0 이상) 충족.${z ? ` ${w} ${f((1 - z) * 100, 1)}% 감소까지 기준 유지 가능.` : ''}` : z || y ? `기준 도달에는 ${[z && `${w} ${f((z - 1) * 100, 1)}% 증가`, y && `공사비 ${eok(c.con * y)}원 수준으로 절감`].filter(Boolean).join(' 또는 ')} 필요.` : `${w}이나 공사비 중 한 가지 조정만으로는 기준 도달 불가.`);
+    o.push(c.noi < 0 ? `첫해 운영수지 ${eok(c.noi)}원으로 해마다 운영비 지원 필요.` : `첫해 운영수지 ${eok(c.noi)}원.`);
+  }
+  const w = sens(s, c)[0];
+  if (w) o.push(`검토한 여건 변화 중 「${w[0]}」의 영향이 가장 크며, 이 경우 ${dev ? '이익' : 'NPV'} ${eok(w[1])}원.`);
+  if (isOver(s, c)) o.push(`계획 용적률 ${f(c.far)}%가 ${zoneOf(s).nm}지역 상한 ${f(zoneOf(s).far)}%를 초과하여 규모 조정 필요.`);
+  return o;
+}
+
+export async function buildReport(s, alts, fonts, { by = '', date = new Date() } = {}) {
+  const c = calc(s), md = c.md, dev = md === 'dev', sh = md === 'sh', pub = md === 'pub', v = k => val(s, k), k = kindOf(s), B = pub ? '편익' : '수입';
+  const doc = await PDFDocument.create(); doc.registerFontkit(fontkit);
+  const opt = { subset: true, features: { tnum: true } }, reg = await doc.embedFont(fonts.regular, opt), bold = await doc.embedFont(fonts.bold, opt);
+  const has = new Set(reg.getCharacterSet()), ok = t => [...String(t ?? '').normalize('NFC')].map(x => (has.has(x.codePointAt(0)) ? x : '□')).join('');
+  const name = ok(s.nm || '이름 없는 프로젝트'), day = `${date.getFullYear()}. ${date.getMonth() + 1}. ${date.getDate()}.`;
+  doc.setTitle(`${name} 사업성 검토 보고서`); doc.setSubject(`${OWN[k.own]} ${k.nm}`); doc.setLanguage('ko-KR'); doc.setCreator('건축사업 사업성 검토기'); doc.setProducer('건축사업 사업성 검토기'); if (by) doc.setAuthor(ok(by)); doc.setCreationDate(date);
+
+  let pg, y; const toc = [];
+  const wid = (t, z, b) => (b ? bold : reg).widthOfTextAtSize(t, z);
+  const text = (t, x, yy, z = 9.5, { b, c: col = INK, al = 'l', page = pg } = {}) => { const q = ok(t), w = al === 'l' ? 0 : wid(q, z, b); page.drawText(q, { x: al === 'r' ? x - w : al === 'c' ? x - w / 2 : x, y: yy, size: z, font: b ? bold : reg, color: col }); };
+  // 낱말 단위로 줄을 바꾸고, 한 낱말이 칸보다 길면 글자 단위로 자른다
+  const wrap = (t, z, w, b) => {
+    const out = []; let line = '';
+    for (const word of ok(t).split(' ')) {
+      const n = line ? line + ' ' + word : word;
+      if (wid(n, z, b) <= w) { line = n; continue; }
+      if (line) out.push(line); line = '';
+      for (const ch of word) { if (wid(line + ch, z, b) > w && line) { out.push(line); line = ''; } line += ch; }
+    }
+    return out.concat(line || (out.length ? [] : ['']));
+  };
+  const rule = (yy, w = 0.5, col = LINE, a = L, b = R) => pg.drawLine({ start: { x: a, y: yy }, end: { x: b, y: yy }, thickness: w, color: col });
+  const rect = (x, yy, w, h, col, more) => { if (w > 0 && h > 0) pg.drawRectangle({ x, y: yy, width: w, height: h, color: col, ...more }); };
+  const page = () => { pg = doc.addPage([W, H]); y = TOP; };
+  const need = h => { if (y - h < BOT) page(); };
+  const h1 = t => { if (toc.length) y -= 16; need(150); const n = `${toc.length + 1}. ${t}`; toc.push([n, doc.getPageCount()]); rect(L, y - 19, 4, 19, INK); text(n, L + 12, y - 16, 16, { b: 1 }); y -= 34; };
+  const h2 = (t, h = 70) => { need(h); y -= 8; text(t, L, y - 10, 11.5, { b: 1 }); y -= 20; };
+  const para = (t, { x = L, z = 9.5, col = INK, dash = 1, gap = 3 } = {}) => { const ls = wrap(t, z, R - x - (dash ? 10 : 0)); ls.forEach((q, i) => { need(z * 1.55); if (dash && !i) text('-', x, y - z, z, { c: col }); text(q, x + (dash ? 10 : 0), y - z, z, { c: col }); y -= z * 1.55; }); y -= gap; };
+  const note = t => para('※ ' + t, { z: 8, col: MUT, dash: 0, gap: 2 });
+  const unit = (t = '(단위: 백만원)') => { need(100); text(t, R, y - 7, 8, { c: MUT, al: 'r' }); y -= 12; };
+  // cols: [제목, 너비 비율, 정렬]. rows: 배열 또는 { r: 배열, b: 굵게 }. 칸은 글자 또는 { t, c, fill }
+  const table = (cols, rows, { z = 8.8, head = true } = {}) => {
+    const tw = sum(cols.map(q => q[1])), ws = cols.map(q => q[1] / tw * CW), P = 5, lh = z * 1.4;
+    const row = (cells, o = {}) => {
+      const cs = cells.map(q => (q && typeof q === 'object' ? q : { t: q ?? '' })), ls = cs.map((q, i) => wrap(q.t, z, ws[i] - P * 2, o.b)), h = Math.max(...ls.map(q => q.length)) * lh + 7;
+      if (y - h < BOT) { page(); if (head && !o.head) hd(); }
+      if (o.head || o.b) rect(L, y - h, CW, h, FILL);
+      let x = L; cs.forEach((q, i) => { if (q.fill) rect(x, y - h, ws[i], h, q.fill); const al = cols[i][2] || 'l', n = ls[i].length; ls[i].forEach((t, j) => text(t, al === 'r' ? x + ws[i] - P : al === 'c' ? x + ws[i] / 2 : x + P, y - (h - n * lh) / 2 - (j + 1) * lh + lh * 0.3, z, { b: o.b || o.head || q.b, al, c: q.c || INK })); x += ws[i]; });
+      y -= h; rule(y, o.head ? 0.8 : 0.5, o.head ? INK : LINE);
+    };
+    const hd = () => { const t = y; row(cols.map(q => q[0]), { head: 1 }); rule(t, 1.2, INK); };
+    const first = rows.filter(Boolean), all = (first.length + 1) * (lh + 7); need(all < 200 ? all : 4 * (lh + 7));
+    if (head) hd(); else rule(y, 1.2, INK);
+    // 마지막 두 줄은 떼지 않는다(합계만 다음 쪽으로 넘어가는 일을 막는다)
+    first.forEach((r, i) => { if (i && i === first.length - 2 && y - 2 * (lh + 7) < BOT) { page(); if (head) hd(); } if (Array.isArray(r)) row(r); else row(r.r, r); }); y -= 10;
+  };
+  // 두 항목씩 나란히 놓는 개요표
+  const pairs = rows => { const q = rows.filter(Boolean), o = []; for (let i = 0; i < q.length; i += 2) o.push([{ t: q[i][0], c: MUT }, q[i][1], { t: q[i + 1]?.[0] ?? '', c: MUT }, q[i + 1]?.[1] ?? '']); table([['', 17], ['', 33], ['', 17], ['', 33]], o, { head: false }); };
+
+  // ── 표지 ──
+  page();
+  rect(L, H - 150, 46, 6, HOT);
+  text('사업성 검토 보고서', L, H - 200, 32, { b: 1 });
+  let ty = H - 236; wrap(name, 17, CW, 0).slice(0, 3).forEach(q => { text(q, L, ty, 17); ty -= 25; });
+  // 규모를 단순한 덩어리로 보여 준다
+  {
+    const TONE = [P1, P3, P2, P2, P2], HT0 = [3, 4.5, 4, 3.3, 4.5], foot = s.area * zoneOf(s).bcr / 100 * v('footR') / 100 || 1, fl = c.gfaU.map(x => x / foot), hm = sum(fl.map((x, i) => x * HT0[i])) || 1, sc = Math.min(200 / hm, 9), w = 118, dx = 54, dy = 25, bx = L + 26, by0 = 318; let yy = by0;
+    const poly = (pts, col) => pg.drawSvgPath('M' + pts.map(([a, b]) => `${a} ${-b}`).join('L') + 'Z', { x: 0, y: 0, color: col, borderColor: rgb(1, 1, 1), borderWidth: 0.6 });
+    const mix = (q, t, r) => rgb(...['red', 'green', 'blue'].map(n => q[n] * (1 - r) + t * r));
+    poly([[bx - 26, by0 - 8], [bx + w + 6, by0 - 8], [bx + w + dx + 8, by0 + dy + 6], [bx + dx - 8, by0 + dy + 6]], FILL);
+    const lab = [];
+    [4, 1, 2, 3, 0].forEach(u => { if (!(c.gfaU[u] > 0)) return; const t = fl[u] * HT0[u] * sc, n = Math.round(fl[u]), q = TONE[u]; poly([[bx, yy], [bx + w, yy], [bx + w, yy + t], [bx, yy + t]], q); poly([[bx + w, yy], [bx + w + dx, yy + dy], [bx + w + dx, yy + dy + t], [bx + w, yy + t]], mix(q, 0, 0.2)); poly([[bx, yy + t], [bx + w, yy + t], [bx + w + dx, yy + dy + t], [bx + dx, yy + dy + t]], mix(q, 1, 0.45)); for (let i = 1; i < Math.min(n, 60); i++) pg.drawLine({ start: { x: bx, y: yy + t * i / n }, end: { x: bx + w, y: yy + t * i / n }, thickness: 0.4, color: rgb(1, 1, 1) }); lab.push([yy + t / 2 + dy / 2, u]); yy += t; });
+    let last = -1e9; lab.forEach(([a, u]) => { a = Math.max(a, last + 14); last = a; text(`${U[u]} ${f(c.gfaU[u])}㎡`, bx + w + dx + 12, a - 3, 9.5, { c: MUT }); });
+  }
+  y = 256; pairs([['사업 유형', `${OWN[k.own]} ${k.nm}`], ['검토일', day], ['대지면적', f(s.area) + '㎡'], ['용도지역', zoneOf(s).nm], ['연면적', f(c.tot) + '㎡'], ['작성', by || '-']]);
+  const tocY = y - 6;
+
+  // ── 1. 검토 결과 ──
+  page(); h1('검토 결과');
+  const vd = verdict(s, c), word = WORD[md][vd];
+  h2('1) 종합 판정', 120);
+  { const h = 52; rect(L, y - h, CW, h, vd === 'good' ? HOT : FILL); if (vd === 'hard') rect(L, y - h, 4, h, BAD); text(word, L + 16, y - 33, 20, { b: 1, c: vd === 'hard' ? BAD : INK }); text(dev ? `판정 기준: 이익률 ${f(v('goal'))}% 이상, NPV 0 이상` : `판정 기준: NPV 0 이상(B/C 1 이상), 할인율 ${f(v('dr'), 1)}%${c.infl ? `(물가 포함 ${f(c.drN, 2)}%)` : ''}, 운영 ${f(c.H)}년`, R - 14, y - 30, 9, { al: 'r', c: MUT }); y -= h + 8; }
+  { const a = kpis(s, c), cw = CW / 3; a.forEach(([n, t, x], i) => { const x0 = L + (i % 3) * cw, y0 = y - Math.floor(i / 3) * 44; text(n, x0, y0 - 12, 8.5, { c: MUT }); text(t, x0, y0 - 31, 15, { b: 1, c: x < 0 ? BAD : INK }); }); y -= 88; rule(y); y -= 6; }
+  h2('2) 검토 요지'); summary(s, c).forEach(t => para(t));
+  h2(`3) 비용과 ${B} 구성`, 215);
+  {
+    const p = c.pvp, cost = p ? [['토지비', p.land], ['건설 사업비', p.dev], [pub ? '운영비' : '수선유지·운영비', p.op], ['보증금 반환', p.back]] : [['토지비', c.land + c.tax], ['공사비', c.con], ['설계·감리·관리', c.design + c.superv + c.cont + c.pm + c.sell], ['부담금 등', c.chg], ['금융비용', c.fin]];
+    const rev = p ? [['분양수입', p.sale], [pub ? '운영수입' : '임대료', p.rent], ['보증금', p.dep], ['이용자 편익', p.ben], ['분양전환', p.cv], ['보조금', p.gr], ['잔존가치', p.exit]] : [...U.map((n, u) => [n + ' 분양', c.saleU[u]]), ['임대 자산가치', c.value]];
+    const T1 = sum(cost.map(x => x[1])), T2 = sum(rev.map(x => x[1])), mx = Math.max(T1, T2, 1), tone = [P3, P2, P1, P3, P2, P1, P2];
+    [['비용', cost, T1], [B, rev, T2]].forEach(([n, a, t]) => {
+      text(n, L, y - 13, 9.5, { b: 1 }); text(eok(t) + '원', L, y - 26, 9); let x = L + 62; const full = CW - 62, y0 = y - 30;
+      const q = a.filter(z => z[1] > 0); q.forEach(([, m], i) => { const w = m / mx * full; rect(x, y0, w, 26, tone[i % 7]); pg.drawLine({ start: { x: x + w, y: y0 }, end: { x: x + w, y: y0 + 26 }, thickness: 1, color: rgb(1, 1, 1) }); if (w > 24) text(f(m / (t || 1) * 100) + '%', x + w / 2, y0 + 9.5, 8.5, { al: 'c' }); x += w; });
+      let lx = L + 62, ly = y0 - 14; q.forEach(([m, z], i) => { const e = `${m} ${eok(z)}`, w = wid(ok(e), 8.2) + 22; if (lx + w > R + 6) { lx = L + 62; ly -= 13; } rect(lx, ly - 0.5, 7, 7, tone[i % 7], { borderColor: MUT, borderWidth: 0.3 }); text(e, lx + 11, ly, 8.2, { c: MUT }); lx += w; });
+      y = ly - 16;
+    });
+    note(dev ? '이자를 포함한 준공 시점 합계 기준.' : `할인율 ${f(c.drN, c.infl ? 2 : 1)}% 현재가치 기준.`);
+  }
+
+  // ── 2. 사업 개요 ──
+  h1('사업 개요'); h2('1) 대지와 규모');
+  pairs([['대지면적', f(s.area) + '㎡'], ['용도지역', zoneOf(s).nm], ['건폐율 상한', f(zoneOf(s).bcr) + '%'], ['용적률', `${f(c.far)}% (상한 ${f(zoneOf(s).far)}%)`], ['지상 연면적', f(c.gfa) + '㎡'], ['지하 연면적', f(c.bs + c.ug) + '㎡'], ['층수', `지상 ${f(Math.max(0, ...c.rows.map(r => r.f)))}층`], ['주차', `${f(c.cars)}대 (법정 ${f(c.legal)}대)`], c.units > 0 && ['세대수', `${f(c.units)}세대 (전용 ${f(v('unit'))}㎡)`], pub && ['연 이용객', f(c.visits) + '명'], ['인허가·준비', f(c.pre * 3) + '개월'], ['공사 기간', f(c.n * 3) + '개월']]);
+  h2('2) 용도별 면적');
+  table([['용도', 20], ['지상(㎡)', 18, 'r'], ['지하(㎡)', 18, 'r'], ['합계(㎡)', 18, 'r'], ['비율', 12, 'r'], ['전용(㎡)', 18, 'r']], [...U.map((n, u) => c.allU[u] > 0 && [n, f(c.gfaU[u]), f(c.bsU[u]), f(c.allU[u]), f(c.allU[u] / (c.tot || 1) * 100, 1) + '%', f(c.exU[u])]), c.ug > 0 && ['지하 주차장', '-', f(c.ug), f(c.ug), f(c.ug / (c.tot || 1) * 100, 1) + '%', '-'], { r: ['합계', f(c.gfa), f(c.bs + c.ug), f(c.tot), '100.0%', f(sum(c.exU))], b: 1 }]);
+  { // 구성이 같은 층은 한 줄로 묶는다
+    const by1 = new Map(); for (const r of c.rows) if (r.g > 0.5) by1.set(r.f, [...(by1.get(r.f) || []), r]);
+    const o = []; for (const n of [...by1.keys()].sort((a, b) => b - a)) { const a = by1.get(n), key = a.map(r => `${U[r.u]} ${f(r.g)}`).join(', '), p = o.at(-1); if (p && p.key === key && p.lo === n + 1) p.lo = n; else o.push({ hi: n, lo: n, key, g: sum(a.map(r => r.g)) }); }
+    if (o.length) { h2('3) 층별 구성'); table([['층', 20], ['용도별 연면적(㎡)', 56], ['층별 합계(㎡)', 24, 'r']], o.map(q => [q.hi === q.lo ? floorNm(q.hi) : `${floorNm(q.lo)} ~ ${floorNm(q.hi)}`, q.key, f(q.g)])); note(s.fl ? '층별 면적은 직접 입력한 값.' : '층별 면적은 연면적을 아래층부터 채운 개략 배치.'); }
+  }
+  if (sh) { h2(`${c.rows.length ? 4 : 3}) 공급 방식`); table([['공급 방식', 40], ['비율', 30, 'r'], ['세대수', 30, 'r']], HT.map((n, i) => c.hs[i] > 0.004 && [n, f(c.hs[i] * 100, 1) + '%', f(c.units * c.hs[i]) + '세대'])); }
+
+  // ── 3. 총사업비 ──
+  h1('총사업비'); h2('1) 항목별 사업비'); unit();
+  const per = x => f(x / (c.cost || 1) * 100, 1) + '%', at = (n, r) => `${n} × ${f(r, 2)}%`;
+  table([['항목', 24], ['산출 근거', 44], ['금액', 18, 'r'], ['비율', 12, 'r']], [
+    ['토지비', s.land ? `${f(s.area)}㎡ × ${f(s.land)}만원/㎡` : '토지비 미반영', mil(c.land), per(c.land)],
+    c.tax > 0 && ['토지 취득세', at('토지비', v('tax.land')), mil(c.tax), per(c.tax)],
+    ...U.map((n, u) => c.gfaU[u] > 0 && [`지상 공사비(${n})`, `${f(c.gfaU[u])}㎡ × ${f(v('cu.' + u), 1)}만원/㎡`, mil(c.conU[u]), per(c.conU[u])]),
+    c.conB > 0 && ['지하 공사비', `${f(c.ug + c.bs)}㎡ × ${f(v('cb'), 1)}만원/㎡`, mil(c.conB), per(c.conB)],
+    ['설계비', at('공사비', c.designR), mil(c.design), per(c.design)], ['감리비', at('공사비', c.supervR), mil(c.superv), per(c.superv)],
+    ['예비비', at(dev ? '공사비' : '사업비', v('cont')), mil(c.cont), per(c.cont)], ['사업관리·부대비', at('공사비', v('pm')), mil(c.pm), per(c.pm)],
+    c.mgmt > 0 && ['일반관리·판매·인건비', `토지·공사·설계·감리 × ${f(v('mg') + v('ms') + v('ml'), 2)}%`, mil(c.mgmt), per(c.mgmt)],
+    c.chg > 0 && ['부담금과 건물 취득세', '아래 2) 참조', mil(c.chg), per(c.chg)], c.sell > 0 && ['분양 경비', at('분양수입', v('sell')), mil(c.sell), per(c.sell)],
+    !pub && ['금융비용', `평균 금리 ${f(c.rate0, 2)}%, 준공까지`, mil(c.fin), per(c.fin)],
+    { r: ['합계', c.gfa ? `지상 연면적 기준 ${f(c.cost / c.gfa)}만원/㎡` : '', mil(c.cost), '100.0%'], b: 1 },
+  ]);
+  note(dev ? '부가가치세, 법인세, 종합부동산세 제외.' : '공사비 단가에 부가가치세 포함.');
+  h2('2) 부담금 검토'); unit();
+  table([['항목', 25], ['판단', 13, 'c'], ['사유', 40], ['금액', 14, 'r']], c.charges.map(x => [x.nm, x.on ? '반영' : x.st === 'may' ? '확인 필요' : '제외', noun(x.why), x.on ? mil(x.val) : '-']).concat([{ r: ['합계', '', '', mil(c.chg)], b: 1 }]));
+  h2('3) 재원 구성'); unit();
+  table([['재원', 50], ['금액', 25, 'r'], ['비율', 25, 'r']], (pub ? [['국비·시도비', c.grant], ['자체예산', c.base - c.grant]] : sh ? [['자체자금', c.own], ['주택도시기금', c.need * c.fundR / 100], ['공사채', Math.max(0, c.need - c.own - c.need * c.fundR / 100)], ['보조금', c.grant]] : [['자기자본', c.own], ['대출과 분양대금', Math.max(0, c.base - c.own)]]).filter(x => x[1] > 0.5).map(([n, x]) => [n, mil(x), f(x / (c.base || 1) * 100, 1) + '%']));
+  note(`금융비용을 뺀 사업비 ${eok(c.base)}원 기준.${pub ? '' : ` 최대 대출 잔액 ${eok(c.peak)}원.`}`);
+
+  // ── 4. 수입 ──
+  h1(pub ? '이용 수요와 편익' : '수입');
+  if (dev) {
+    if (c.sale > 0) { h2('1) 분양수입'); unit(); table([['용도', 18], ['전용면적(㎡)', 20, 'r'], ['평균 단가(만원/㎡)', 24, 'r'], ['분양률', 14, 'r'], ['금액', 24, 'r']], [...U.map((n, u) => c.revFull[u] > 0 && [n, f(c.exU[u]), f(c.revFull[u] / c.exU[u]), f(v('sr')) + '%', mil(c.saleU[u])]), { r: ['합계', '', '', '', mil(c.sale)], b: 1 }]); }
+    if (c.gross > 0) {
+      const n = c.sale > 0 ? 2 : 1; h2(`${n}) 임대 운영(첫해)`); unit();
+      table([['항목', 34], ['산출 근거', 42], ['금액', 24, 'r']], [...U.map((q, u) => c.grossU[u] > 0 && [q + ' 임대료', `전용 ${f(c.exU[u])}㎡ × 월 ${f(c.grossU[u] / 12 / c.exU[u], 2)}만원/㎡ × 12개월`, mil(c.grossU[u])]), ['공실', `임대료 × ${f(v('vac'), 1)}%`, mil(c.egi - c.gross)], ['운영비', `공실을 뺀 임대료 × ${f(v('opex'), 1)}%`, mil(-c.opex)], ['재산세', '임대 부분', mil(-c.ptax)], { r: ['순임대수익(NOI)', '', mil(c.noi)], b: 1 }, { r: ['임대 자산가치', `NOI ÷ 환원율 ${f(v('cap'), 1)}%`, mil(c.value)], b: 1 }]);
+    }
+  } else if (sh) {
+    h2('1) 공급 조건'); table([['항목', 50], ['적용값', 50, 'r']], [c.hs[0] > 0 && ['공공분양가', f(v('sp.0')) + '만원/㎡'], c.hs[2] + c.hs[3] > 0 && ['주변 시세', f(v('mkt')) + '만원/㎡'], c.hs[2] + c.hs[3] > 0 && ['전세가율', f(v('jr')) + '%'], c.hs[1] > 0 && ['월세 임대 보증금', f(v('rd'), 1) + '만원/㎡'], c.hs[1] > 0 && ['월세 임대료', f(v('rp.0'), 2) + '만원/㎡·월'], c.hs[3] > 0 && ['분양전환', `준공 ${f(v('cv'))}년 뒤, 시세의 ${f(v('cvR'))}%`], ['공실률', f(v('vac'), 1) + '%'], ['임대료·보증금 상승', `${f(v('growY'))}년마다 ${f(v('grow'), 1)}%`], ['지가 상승률', f(v('landUp'), 1) + '%/년']]);
+    h2('2) 첫해 운영'); unit(); table([['항목', 60], ['금액', 40, 'r']], [['임대료', mil(c.gross)], ['공실', mil(c.egi - c.gross)], c.opex > 0 && ['그 밖의 운영비', mil(-c.opex)], c.ptax > 0 && ['재산세', mil(-c.ptax)], ['수선유지비', mil(-c.maintK - c.maintC)], { r: ['운영수지', mil(c.noi)], b: 1 }]);
+    note(`준공 때 받는 보증금 ${eok(c.dep)}원은 운영수지에 넣지 않고 현금흐름에 반영.`);
+  } else {
+    h2('1) 이용 수요'); pairs([['연 이용객', f(c.visits) + '명'], ['하루 평균', f(c.visits / 365) + '명'], ['연면적당 이용객', f(c.visits / (c.gfa + c.bs || 1), 1) + '명/㎡'], ['이용객 증가율', f(v('grow'), 1) + '%/년']]);
+    h2('2) 첫해 편익과 운영수지'); unit();
+    const an = (q, w) => (s.ov[q] != null ? '직접 입력' : `연면적 ${f(c.gfa + c.bs)}㎡ × ${f(v(w), 2)}만원/㎡`);
+    table([['항목', 26], ['산출 근거', 50], ['금액', 24, 'r']], [['입장·부대수입', `${f(c.visits)}명 × ${f(v('ticket') + v('anc'))}원`, mil(c.ticketY)], ['대관·임대 수입', an('rentY', 'rent'), mil(c.rentY)], ['운영비', an('opY', 'op'), mil(-c.opY)], { r: ['운영수지', '', red(mil(c.noi), c.noi)], b: 1 }, { r: ['이용자 편익', `${f(c.visits)}명 × ${f(v('ben'))}원`, mil(c.ben)], b: 1 }]);
+    note('이용자 편익은 현금 수입이 아닌 사회적 편익으로, 재무 NPV에서는 제외.');
+  }
+
+  // ── 5. 사업성 분석 ──
+  h1('사업성 분석'); h2('1) 분석 지표');
+  const irr = (x, w) => (x == null ? { t: noIrr(c, w), c: BAD } : pct(x)), P = x => (x ? '충족' : { t: '미달', c: BAD });
+  table([['지표', 34], ['결과', 24, 'r'], ['판단 기준', 26, 'c'], ['판단', 16, 'c']], [
+    ...(dev ? [['이익', red(eok(c.profit) + '원', c.profit), '0 이상', P(c.profit >= 0)], ['이익률(총사업비 대비)', red(pct(c.mg), c.mg), `${f(v('goal'))}% 이상`, P(c.mg >= v('goal'))]] : []),
+    ['순현재가치(NPV)', red(eok(c.npv) + '원', c.npv), '0 이상', P(c.npv >= 0)], [sh ? '수익성지수(B/C)' : '비용편익비(B/C)', red(f(c.bc, 2), c.bc - 1), '1.00 이상', P(c.bc >= 1)],
+    [`${pub ? '경제적 ' : ''}내부수익률(IRR, 연)`, irr(c.irr), `할인율 ${f(c.drN, c.infl ? 2 : 1)}% 이상`, P(c.irr != null && c.irr >= c.drN)],
+    pub ? ['재무 NPV(편익 제외)', red(eok(c.npvF) + '원', c.npvF), '참고', '-'] : ['자기자본 수익률(연)', irr(c.eirr, 'ecf'), '참고', '-'],
+    ['투자금 회수 시점', c.payback == null ? { t: '분석 기간 내 회수 못 함', c: BAD } : `착수 후 ${f(c.payback, 1)}년`, '참고', '-']]);
+  note(c.H ? `준공 후 ${f(c.H)}년 ${dev ? '운영한 뒤 매각하는' : '운영하는'} 현금흐름 기준.${pub ? '' : ' 이자를 빼지 않은 사업 전체 기준이며 자기자본 수익률에만 이자 반영.'}` : '준공 때 정산하는 현금흐름 기준.');
+  if (c.infl) note(`경상가 분석으로 연 ${f(v('gdp'), 1)}% 물가를 금액과 할인율에 함께 반영.`);
+  if (c.pvp) {
+    h2('2) 현재가치 비교'); unit(); const p = c.pvp, a = [['토지비', p.land], ['건설 사업비', p.dev], [pub ? '운영비' : '수선유지·운영비', p.op], ['보증금 반환', p.back]].filter(x => x[1] > 0.5), b = [['분양수입', p.sale], [pub ? '운영수입' : '임대료', p.rent], ['보증금', p.dep], ['분양전환', p.cv], ['보조금', p.gr], ['이용자 편익', p.ben], ['잔존가치', p.exit]].filter(x => x[1] > 0.5);
+    table([['비용', 28], ['금액', 22, 'r'], [B, 28], ['금액', 22, 'r']], [...Array.from({ length: Math.max(a.length, b.length) }, (_, i) => [a[i]?.[0], a[i] ? mil(a[i][1]) : '', b[i]?.[0], b[i] ? mil(b[i][1]) : '']), { r: ['합계', mil(c.pvC), '합계', mil(c.pvB)], b: 1 }]);
+  }
+  const ys = yearly(c); h2(`${c.pvp ? 3 : 2}) 연도별 현금흐름`, 200);
+  {
+    const h = 130, a = ys.flatMap(q => [q.net, q.cum]), hi = Math.max(0, ...a), lo = Math.min(0, ...a), sc = h / (hi - lo || 1), y0 = y - 8 - hi * sc, x0 = L + 40, bw = (R - x0) / ys.length, Y = q => y0 + q * sc;
+    [hi, 0, lo].filter((q, i, z) => z.indexOf(q) === i && (q === 0 || Math.abs(q) * sc > 12)).forEach(q => { rule(Y(q), q ? 0.4 : 0.9, q ? LINE : INK, x0, R); text(eok(q), x0 - 5, Y(q) - 3, 7.5, { al: 'r', c: MUT }); });
+    ys.forEach((q, i) => rect(x0 + i * bw + bw * 0.15, Math.min(y0, Y(q.net)), bw * 0.7, Math.abs(q.net) * sc, q.net < 0 ? P2 : P3));
+    ys.forEach((q, i) => { if (i) pg.drawLine({ start: { x: x0 + (i - 0.5) * bw, y: Y(ys[i - 1].cum) }, end: { x: x0 + (i + 0.5) * bw, y: Y(q.cum) }, thickness: 1.6, color: INK }); });
+    const step = Math.ceil(ys.length / 12), yb = y - 8 - h - 11; ys.forEach((q, i) => { if (i % step === 0) text(`${q.y + 1}`, x0 + (i + 0.5) * bw, yb, 7.5, { al: 'c', c: MUT }); });
+    rect(x0, yb - 15, 8, 7, P3); text('연간 순현금', x0 + 12, yb - 14.5, 8, { c: MUT }); pg.drawLine({ start: { x: x0 + 70, y: yb - 11.5 }, end: { x: x0 + 86, y: yb - 11.5 }, thickness: 1.6, color: INK }); text('누적', x0 + 90, yb - 14.5, 8, { c: MUT }); text('가로축: 착수 후 연차', R, yb - 14.5, 8, { c: MUT, al: 'r' }); y = yb - 26;
+  }
+  unit(); table([['착수 후', 16], [pub ? '수입·편익' : '유입', 21, 'r'], ['유출', 21, 'r'], ['순현금', 21, 'r'], ['누적', 21, 'r']], ys.map(q => [`${q.y + 1}년차`, mil(q.inn), mil(q.out), red(mil(q.net), q.net), red(mil(q.cum), q.cum)]), { z: 8 });
+
+  // ── 6. 위험 검토 ──
+  h1('위험 검토'); h2('1) 한계값');
+  table([['다른 조건이 같을 때', 34], ['현재', 22, 'r'], [dev ? '손익분기' : 'NPV 0', 22, 'r'], ...(dev ? [[`목표 ${f(v('goal'))}%`, 22, 'r']] : [])], limits(s, c).map(([n, now, r]) => [n, now, ...r]));
+  h2(`2) 여건이 나빠질 때의 ${dev ? '이익' : 'NPV'}`, 190);
+  { const a = [['현재', c.profit], ...sens(s, c)], mn = Math.min(0, ...a.map(q => q[1])), mx = Math.max(0, ...a.map(q => q[1])), x0 = L + 130, w = CW - 130 - 62, X = q => x0 + (q - mn) / (mx - mn || 1) * w; a.forEach(([n, q], i) => { text(n, L, y - 12, 9); rect(Math.min(X(0), X(q)), y - 15, Math.abs(X(q) - X(0)), 12, i ? (q < 0 ? BAD : P2) : HOT, i ? {} : { borderColor: INK, borderWidth: 0.4 }); text(eok(q), R, y - 12, 9, { al: 'r', b: 1, c: q < 0 ? BAD : INK }); y -= 20; }); pg.drawLine({ start: { x: X(0), y: y + a.length * 20 }, end: { x: X(0), y }, thickness: 1, color: INK }); y -= 8; }
+  if (dev && c.noi > 0) { h2('3) NOI와 환원율에 따른 임대 자산가치'); unit('(단위: 억원)'); table([['NOI', 22], ...CAPS.map(x => [`${f(v('cap') + x, 1)}%`, 15.6, 'r'])], NOIS.map(n => { const r = calc(s, { noi: n }); return [n === 1 ? '현재' : `${n > 1 ? '+' : '−'}${f(Math.abs(n - 1) * 100)}%`, ...CAPS.map(x => ({ t: v('cap') + x > 0 ? f(r.noi / (v('cap') + x) * 100 / 1e4, 1) : '-', fill: n === 1 && !x ? HOT : null }))]; })); }
+  if (!dev) { h2(`3) ${pub ? '이용객과 할인율에 따른 B/C' : '시세·임대료와 할인율에 따른 NPV'}`); if (sh) unit('(단위: 억원)'); table([[pub ? '이용객' : '시세·임대료', 22], ...DRS.map(x => [`할인율 ${f(Math.max(0, v('dr') + x), 1)}%`, 15.6, 'r'])], grid(s).map(([n, a]) => [n === 1 ? '현재' : `${n > 1 ? '+' : '−'}${f(Math.abs(n - 1) * 100)}%`, ...a.map((q, i) => ({ t: pub ? f(q.bc, 2) : f(q.npv / 1e4, 1), c: q.npv < 0 ? BAD : INK, fill: n === 1 && i === 2 ? HOT : null }))])); }
+
+  // ── 7. 대안 비교 ──
+  if (alts.length) {
+    h1('대안 비교'); const A = [{ n: '현재 안', s }, ...alts], Q = A.map((a, i) => (i ? calc(a.s) : c)), row = (n, fn) => [n, ...Q.map((q, i) => fn(q, A[i].s))];
+    table([['구분', 22], ...A.map(a => [a.n, 78 / A.length, 'r'])], [row('사업 유형', (_, x) => kindOf(x).nm), row('용도지역', (_, x) => zoneOf(x).nm), row('지상 연면적', q => f(q.gfa) + '㎡'), row('총사업비', q => eok(q.cost) + '원'), A.some(a => modeOf(a.s) === 'dev') && row('이익률', q => (q.md === 'dev' ? red(pct(q.mg), q.mg) : '-')), row('B/C', q => red(f(q.bc, 2), q.bc - 1)), row('NPV', q => red(eok(q.npv) + '원', q.npv)), row('IRR(연)', q => (q.irr == null ? noIrr(q) : pct(q.irr))), row('최대 대출', q => eok(q.peak) + '원'), { r: row('판정', (q, x) => WORD[q.md][verdict(x, q)]), b: 1 }]);
+  }
+
+  // ── 적용 기준 ──
+  h1('적용 기준과 확인할 사항');
+  const G = groupsFor(s), used = G.filter(g => !(g.t.startsWith('용적률') && !g.items.some(i => i[0].startsWith(`zones.${s.zone}.`)))), diff = g => g.table ? JSON.stringify(s.std[g.table]) !== JSON.stringify(DEF[g.table]) : g.items.some(([q]) => (!q.startsWith('zones.') || q.startsWith(`zones.${s.zone}.`)) && getAt(s.std, q) !== getAt(DEF, q));
+  h2('1) 확정 전 확인할 사항');
+  const reg0 = c.charges.filter(x => x.on && !x.edited && REGION.includes(x.id)).map(x => x.nm), chk = used.filter(g => g.st === 'chk').map(g => g.t);
+  if (reg0.length) para(`${reg0.join(', ')}: 지역과 연도별 고시 단가 확인 필요.`);
+  if (chk.length) para(`${chk.join(', ')}: 원문을 확인하지 못한 기준값으로, 확정 전 근거 확인 필요.`);
+  if (pub) para('이용객, 이용자 편익, 운영비: 수요조사와 유사시설 실적으로 보완 필요.');
+  if (sh) para('SH 관리비율, 기금 조건, 임대료 상승률: 해당 연도 내부 기준 확인 필요.');
+  para('용도지역별 허용 용도, 높이, 일조, 지구단위계획 등 건축 제한 별도 검토 필요.');
+  if (s.ex) para('본 보고서는 예시 값으로 작성되어 실제 대지 조건 반영 필요.');
+  { // 프로젝트에서 직접 넣은 값
+    const NM = { cars: ['주차 대수', '대'], designR: ['설계비 요율', '%'], supervR: ['감리비 요율', '%'], visits: ['연 이용객', '명'], opY: ['연 운영비', '만원'], rentY: ['대관·임대 수입', '만원/년'], grade: ['설계도서 등급', ''] };
+    for (const g of GROUPS) if (g.items && g.m.includes(md) && (!g.k || g.k === s.kind)) for (const [q, n, u] of g.items) NM[g.k ? q.split('.').slice(2).join('.') : q.replace(/^(sh|pub)\./, '')] ??= [n, u];
+    const n = (q, x) => (q === 'grade' ? ['기본', '중급', '상급'][x] ?? '' : f(x, Number.isInteger(+x.toFixed(3)) ? 0 : 2)), a = Object.entries(s.ov).filter(([q, x]) => NM[q] && x !== stdOf(s, q)), i = a.map(([q, x]) => [NM[q][0], n(q, x), stdOf(s, q) == null ? '자동 계산' : n(q, stdOf(s, q)), NM[q][1]]);
+    if (i.length) { h2('2) 직접 입력한 조건'); table([['항목', 40], ['적용값', 20, 'r'], ['기준값', 20, 'r'], ['단위', 20]], i); }
+    h2(`${i.length ? 3 : 2}) 기준값의 근거`);
+  }
+  const show = g => { if (g.table) return g.table === 'superv' || g.table === 'supervG' ? `공사비 ${eok(c.con)}원 구간 ${f(c.supervR, 2)}%` : `공사비 ${eok(c.con)}원 구간 ${f(c.designR, 2)}%`; const it = g.items.filter(([q]) => !q.startsWith('zones.') || q.startsWith(`zones.${s.zone}.`)); return it.slice(0, 6).map(([q, n, u]) => { const x = getAt(s.std, q); return `${n} ${f(x, Number.isInteger(x) ? 0 : 2)}${u ? ' ' + u : ''}`; }).join(', ') + (it.length > 6 ? ` 외 ${it.length - 6}개` : ''); };
+  table([['기준', 22], ['상태', 12, 'c'], ['출처', 28], ['기준값', 38]], used.map(g => [g.t, diff(g) ? { t: '직접 수정', b: 1 } : { t: ST[g.st], c: g.st === 'chk' ? BAD : INK }, diff(g) ? '사용자 입력' : (g.src || '-').replace('예전 앱', '기존 검토 자료'), show(g)]), { z: 7.8 });
+  note(`원문 확인일 ${CHECKED}. 요율표는 공사비 구간 사이를 직선보간하여 적용.`);
+  note('본 검토는 기획 단계의 개략 분석으로 감정평가, 예비타당성조사, 투자심사를 대신하지 않음.');
+
+  // 표지의 목차와 쪽 머리·바닥글은 쪽수가 정해진 뒤에 쓴다
+  const N = doc.getPages(); let yy = tocY - 12;
+  toc.forEach(([t, n]) => { text(t, L + 5, yy, 9.5, { page: N[0] }); text(String(n), R - 5, yy, 9.5, { page: N[0], al: 'r' }); yy -= 15.5; });
+  const short = (() => { let q = name; while (wid(q, 8) > CW * 0.6) q = q.slice(0, -2) + '…'; return q; })();
+  N.forEach((p, i) => { if (!i) return; pg = p; text(short, L, H - 44, 8, { c: MUT }); text('사업성 검토 보고서', R, H - 44, 8, { c: MUT, al: 'r' }); rule(H - 52); text(`${i + 1} / ${N.length}`, W / 2, 34, 8, { c: MUT, al: 'c' }); });
+  return doc.save();
+}

@@ -22,6 +22,8 @@ export function feeRate(table, cost) {
   for (let i = 1; i < table.length; i++) if (x <= table[i][0]) { const [a, p] = table[i - 1], [b, q] = table[i]; return p + (q - p) * (x - a) / (b - a); }
   return table.at(-1)[1];
 }
+// 광역교통시설부담금 경감은 도시지역에만 있다
+export const transCut = s => (['mp', 'mg', 'mc', 'ag', 'na'].includes(s.zone) ? 0 : val(s, 'chg.transCut'));
 export const parkPer = s => { const a = val(s, 'unit'); return val(s, a <= 30 ? 'park.h30' : a <= 60 ? 'park.h60' : 'park.h'); };
 // 과밀부담금(시행령 별표 2 제1호가목): 업무·판매가 주용도인 신축. A 연면적, P 주차장, M 기준면적
 export function crowding(s, c) {
@@ -32,8 +34,9 @@ export function crowding(s, c) {
 
 // 용도 비율로 층을 자동으로 채운다. 아래층부터 상가, 업무, 숙박, 주거 순서.
 export function autoFloors(s) {
-  const gfa = s.area * farOf(s) / 100, foot = s.area * zoneOf(s).bcr / 100 * val(s, 'footR') / 100, out = [];
-  if (!(gfa > 0) || !(foot > 0)) return out;
+  const gfa = s.area * farOf(s) / 100, foot0 = s.area * zoneOf(s).bcr / 100 * val(s, 'footR') / 100, out = [];
+  if (!(gfa > 0) || !(foot0 > 0)) return out;
+  const foot = Math.max(foot0, gfa / 200);                // 잘못 넣은 면적 때문에 층이 끝없이 늘지 않게 한다
   let f = 1, room = foot;
   for (const u of [4, 1, 2, 3, 0]) {
     let g = gfa * s.w[u] / 100;
@@ -56,7 +59,7 @@ export const CHARGES = [
   { id: 'build', nm: '건물 취득세', law: '지방세법 제11조', st: (c, s) => (modeOf(s) === 'pub' ? ['no', '국가와 지방자치단체는 비과세입니다'] : ['must', '신축 건물은 모두 냅니다']), amt: (c, s) => (c.con + c.design + c.superv) * val(s, 'tax.build') / 100 },
   { id: 'sewer', nm: '하수도 원인자부담금', law: '하수도법 제61조', st: c => c.sewage >= 10 ? ['must', '하루 오수가 10㎥ 이상입니다'] : ['no', '하루 오수가 10㎥ 미만입니다'], amt: (c, s) => c.sewage * val(s, 'chg.sewer') / 1e4 },
   { id: 'water', nm: '상수도 원인자부담금', law: '수도법 제71조', st: () => ['must', '신축 급수공사가 필요합니다'], amt: (c, s) => c.tot * val(s, 'chg.water') / 1e4 },
-  { id: 'trans', nm: '광역교통시설부담금', law: '광역교통법 제11조', st: c => c.units >= 20 ? ['must', '주택이 20세대 이상입니다'] : ['no', '주택이 20세대 미만입니다'], amt: (c, s) => c.gfaU[0] * val(s, 'chg.stdHouse') / 1e4 * val(s, 'chg.transR') / 100 * (1 - val(s, 'chg.transCut') / 100) },
+  { id: 'trans', nm: '광역교통시설부담금', law: '광역교통법 제11조', st: c => c.units >= 20 ? ['must', '주택이 20세대 이상입니다'] : ['no', '주택이 20세대 미만입니다'], amt: (c, s) => c.gfaU[0] * val(s, 'chg.stdHouse') / 1e4 * val(s, 'chg.transR') / 100 * (1 - transCut(s) / 100) },
   { id: 'school', nm: '학교용지부담금', law: '학교용지법 제5조', st: (c, s) => !s.sm[0] || !c.saleUnits ? ['no', '분양하는 주택이 없습니다'] : c.saleUnits >= 300 ? ['must', '분양 주택이 300세대 이상입니다'] : ['no', '300세대 미만입니다'], amt: (c, s) => c.revFull[0] * val(s, 'chg.schoolR') / 100 },
   { id: 'crowd', nm: '과밀부담금', law: '수도권정비계획법 제12조', st: c => c.crowd.A >= c.crowd.M ? ['must', `업무·판매가 주용도이고 연면적이 ${c.crowd.M.toLocaleString('ko-KR')}㎡ 이상입니다`] : ['no', '업무·판매가 주용도인 대형 건물이 아닙니다'], amt: (c, s) => (c.crowd.A >= c.crowd.M ? crowding(s, c) : 0) },
   { id: 'art', nm: '미술작품 설치', law: '문화예술진흥법 제9조', st: c => c.gfa + c.bs >= 10000 ? ['must', '주차장을 뺀 연면적이 1만㎡ 이상입니다'] : ['no', '주차장을 뺀 연면적이 1만㎡ 미만입니다'], amt: (c, s) => { const n = c.gfa + c.bs - c.allU[0], v = k => val(s, 'chg.' + k); return modeOf(s) === 'pub' ? (c.gfa + c.bs) * v('artP') / 100 * v('stdCrowd') / 1e4 : (c.allU[0] * v('artH') + Math.min(n, 20000) * v('artN') + Math.max(0, n - 20000) * v('artN2')) / 100 * v('stdCrowd') / 1e4; } },
@@ -137,7 +140,7 @@ export function calc(s, m = {}) {
     if (t === T || dist > 0) C = 0;
     flow.push({ t, saleIn, rentIn, depIn, gr, cv, bn, ext, exit, dev, rentOut, inn, out, int, fee: f, net: inn - out, eq: e, debt: D, cash: C, dist, ecf: dist - e });
   }
-  const cost = base + fin, all = sale + value, dr = Math.max(0, v('dr') + (m.dr || 0)) / 100;
+  const cost = base + fin, all = sale + value, dr = (1 + Math.max(0, v('dr') + (m.dr || 0)) / 100) * (1 + infl) - 1;   // 경상가는 할인율에도 물가를 넣는다
   const pv = f => sum(flow.map(x => (typeof f === 'string' ? x[f] : f(x)) / (1 + dr) ** (x.t / 4))), pvB = pv('inn'), pvC = pv('out'), npv = pvB - pvC;
   // 공공은 현재가치로 이익을 본다
   const profit = md === 'dev' ? all - cost : npv, mg = md === 'dev' ? (cost ? profit / cost * 100 : 0) : pvC ? npv / pvC * 100 : 0;
@@ -145,7 +148,7 @@ export function calc(s, m = {}) {
   let cum = 0, payback = null; for (const x of flow) { cum += x.net; if (cum >= 0) { payback ??= x.t / 4; } else payback = null; }
   const npvF = npv - (pvp?.ben || 0), irrF = pub ? irrY(flow.map(x => x.net - x.bn)) : null;
   const irr = irrY(flow.map(x => x.net)), eirr = irrY(flow.map(x => x.ecf));
-  return { ...c, chg, chgMid, chgEnd, grossU, gross, egi, opex, holdR, ptax, noi, cost1, value, dep, base, own, need, fundR, rate0, grant, fee, fin, cost, all, profit, mg, npv, npvF, irrF, pvp, payback, visits, ticketY, rentY, ben, opY, keepR, convR, depK, depC, conv, maintK, maintC, landEnd, growC, infl, Tc, bc: pvC ? pvB / pvC : 0, pvB, pvC, irr, eirr, peak, pre, n, T0, T, H, flow };
+  return { ...c, chg, chgMid, chgEnd, grossU, gross, egi, opex, holdR, ptax, noi, cost1, value, dep, base, own, need, fundR, rate0, grant, fee, fin, cost, all, profit, mg, npv, npvF, irrF, pvp, payback, visits, ticketY, rentY, ben, opY, keepR, convR, depK, depC, conv, maintK, maintC, landEnd, growC, infl, Tc, bc: pvC ? pvB / pvC : 0, pvB, pvC, drN: dr * 100, irr, eirr, peak, pre, n, T0, T, H, flow };
 }
 // 분기 현금흐름의 연 환산 내부수익률(%). 넣은 돈을 끝까지 회수하지 못하면 null.
 // 0 이상에서만 찾는다. 음수 구간에는 보증금 반환 때문에 뜻 없는 해가 하나 더 생길 수 있다.
