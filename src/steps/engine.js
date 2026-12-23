@@ -1,5 +1,5 @@
 // 단계별 화면의 계산. 화면과 무관한 순수 함수만 둔다. 금액 단위는 만원, 면적은 ㎡, 기간은 분기.
-import { modeOf } from './kinds.js';
+import { kindOf, modeOf } from './kinds.js';
 export const U = ['주거', '상가', '업무', '숙박', '공공시설'];
 export const sum = a => a.reduce((s, x) => s + x, 0);
 const at = (o, k) => k.split('.').reduce((x, p) => x?.[p], o);
@@ -9,7 +9,8 @@ export const stdOf = (s, k) => { const m = modeOf(s); return (m === 'pub' ? at(s
 export const val = (s, k) => s.ov[k] ?? stdOf(s, k);
 export const zoneOf = s => s.std.zones[s.zone];
 export const farOf = s => s.far ?? (modeOf(s) === 'pub' ? Math.min(stdOf(s, 'far'), zoneOf(s).far) : zoneOf(s).far);
-export const supervTable = s => (modeOf(s) === 'dev' ? s.std.superv : s.std.supervP);
+export const supervTable = s => (modeOf(s) === 'dev' ? s.std.superv : s.std.supervG.map(r => [r[0], r[kindOf(s).hardS ? 2 : 1]]));
+export const designTable = s => (kindOf(s).hard ? s.std.design3 : s.std.design);
 // 공공주택의 공급 방식 비율(합계 1): 공공분양, 월세 임대, 장기전세, 분양전환
 export const shares = s => { const t = sum(s.ht); return t > 0 ? s.ht.map(x => x / t) : [1, 0, 0, 0]; };
 export const LIM = { hold: 60, mon: 240 };               // 표가 끝없이 길어지지 않게 두는 한도(년, 개월)
@@ -81,7 +82,7 @@ export function calc(s, m = {}) {
   // 사업비
   const land = s.area * s.land * L, tax = land * v('tax.land') / 100;
   const conU = gfaU.map((x, u) => x * v(`cu.${u}`) * K), conB = (ug + bs) * v('cb') * K, con = sum(conU) + conB;
-  const designR = s.ov.designR ?? feeRate(std.design.map(r => [r[0], r[1 + v('grade')]]), con), supervR = s.ov.supervR ?? feeRate(supervTable(s), con);
+  const designR = s.ov.designR ?? feeRate(designTable(s).map(r => [r[0], r[1 + v('grade')]]), con), supervR = s.ov.supervR ?? feeRate(supervTable(s), con);
   const design = con * designR / 100, superv = con * supervR / 100, pm = con * v('pm') / 100, mgmt = sh ? (land + con + design + superv) * (v('mg') + v('ms') + v('ml')) / 100 : 0;
   const cont = (md === 'dev' ? con : land + con + design + superv + pm + mgmt) * v('cont') / 100;
   const sr = Math.max(0, Math.min(100, m.sr ?? v('sr'))) / 100;

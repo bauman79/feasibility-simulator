@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { U, calc, val, zoneOf, farOf, parkPer, supervTable, sum, SALE_IN, LIM } from './engine.js';
+import { U, calc, val, zoneOf, farOf, parkPer, supervTable, designTable, sum, SALE_IN, LIM } from './engine.js';
 import { HT, OWN, kindOf } from './kinds.js';
 import { floorNm } from './fmt.js';
 
@@ -59,10 +59,10 @@ export async function build(s) {
   r++; grp('부담금'); [['하수도 단가', 'sewer', '원/㎥'], ['상수도 단가', 'water', '원/㎡'], ['광역교통 표준건축비', 'stdHouse', '원/㎡'], ['광역교통 부과율', 'transR', '%'], ['광역교통 경감', 'transCut', '%'], ['학교용지 요율', 'schoolR', '%'], ['과밀·미술작품 표준건축비', 'stdCrowd', '원/㎡'], ['과밀 업무·복합 기준면적', 'crowdMinO', '㎡'], ['과밀 판매 기준면적', 'crowdMinS', '㎡'], ['과밀 기초공제', 'crowdFree', '㎡'], ['과밀 기준면적까지', 'crowdLo', '%'], ['과밀 기준면적 초과', 'crowdR', '%'], ['미술작품 공동주택', 'artH', '%'], ['미술작품 비주거 2만㎡까지', 'artN', '%'], ['미술작품 비주거 초과', 'artN2', '%'], ['미술작품 국가·지자체', 'artP', '%'], ['지역난방', 'heat', '원/㎡'], ['도시가스', 'gas', '원/㎡']].forEach(([n, k, u]) => inp(n, 'chg.' + k, v('chg.' + k), u));
   // 요율표
   ['공사비(억원)', '설계(%)', '공사비(억원)', '감리(%)'].forEach((t, i) => { const e = put(S1, 'FGHI'[i] + 4, t, { b: 1, al: 'center' }); e.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFEFEB' } }; });
-  const dt = s.std.design, st = supervTable(s), t0 = 5;
+  const dt = designTable(s), st = supervTable(s), t0 = 5;
   dt.forEach((x, i) => { put(S1, `F${t0 + i}`, x[0], { fmt: '#,##0.#', in: 1 }); put(S1, `G${t0 + i}`, x[1 + v('grade')], { fmt: '0.00', in: 1 }); });
   st.forEach((x, i) => { put(S1, `H${t0 + i}`, x[0], { fmt: '#,##0.#', in: 1 }); put(S1, `I${t0 + i}`, x[1], { fmt: '0.00', in: 1 }); });
-  put(S1, `F${t0 + dt.length}`, `제2종, 설계도서 ${['기본', '중급', '상급'][v('grade')]}`, { line: false }); put(S1, `H${t0 + st.length}`, dev ? '비상주 감리' : '상주 감리', { line: false });
+  put(S1, `F${t0 + dt.length}`, `${dt === s.std.design ? '제2종' : '제3종'}, 설계도서 ${['기본', '중급', '상급'][v('grade')]}`, { line: false }); put(S1, `H${t0 + st.length}`, dev ? '비상주 감리' : '전면 책임감리', { line: false });
   const fee = (X, Y, n) => { const t1 = t0 + n - 1, q = "'입력·기준'!", T = l => `${q}$${l}$${t0}:$${l}$${t1}`, x = '({con}/10000)', m = `MATCH(${x},${T(X)},1)`, g = (l, d) => `INDEX(${T(l)},${m}${d})`; return `IF(${x}<=${q}$${X}$${t0},${q}$${Y}$${t0},IF(${x}>=${q}$${X}$${t1},${q}$${Y}$${t1},${g(Y, '')}+(${g(Y, '+1')}-${g(Y, '')})*(${x}-${g(X, '')})/(${g(X, '+1')}-${g(X, '')})))`; };
 
   // ── 면적·수입 ──
@@ -164,7 +164,7 @@ export async function build(s) {
 
   const IR = l => `IF(SUM(${g(l)})<0,"회수 못 함",IFERROR(((1+IRR(${g(l)},0.02))^4-1)*100,"계산 불가"))`, irT = (x, f) => x ?? (sum(c.flow.map(f)) < 0 ? '회수 못 함' : '계산 불가');
   // ── 결과표 ──
-  title(S0, `${s.nm || '사업성 검토'} 최종 결과표`, `${new Date().toLocaleDateString('ko-KR')} 작성. 금액은 만원이고 부가가치세, 법인세, 종합부동산세는 넣지 않았습니다.`);
+  title(S0, `${s.nm || '사업성 검토'} 최종 결과표`, `${new Date().toLocaleDateString('ko-KR')} 작성. 금액은 만원이고 ${dev ? '부가가치세, 법인세, 종합부동산세는 넣지 않았습니다.' : '공사비 단가에는 부가가치세가 들어 있습니다.'}`);
   put(S0, 'A3', `${OWN[kindOf(s).own]} ${kindOf(s).nm}`, { line: false });
   y = 4; const sec = t => { head(S0, y, [t, '', '']); y++; }, res = (n, k, f, x, fmt = W, note = '', b) => { line(S0, y, n, k, F(f, x), x, fmt, note, { b }); y++; };
   sec('판정'); put(S0, `A${y}`, '판정', { b: 1 }); put(S0, `B${y}`, !dev ? F(`IF({npv}>=0,"${VD[md][0]}",IF({bc}>=0.9,"보완 필요","${VD[md][1]}"))`, c.npv >= 0 ? VD[md][0] : c.bc >= 0.9 ? '보완 필요' : VD[md][1]) : F('IF({mg}<0,"어려움",IF(AND({mg}>={goal},{npv}>=0),"사업 가능","조건부"))', c.mg < 0 ? '어려움' : c.mg >= v('goal') && c.npv >= 0 ? '사업 가능' : '조건부'), { b: 1 }); put(S0, `C${y}`, dev ? '이익률이 목표 이상이고 NPV가 0 이상이면 사업 가능' : 'NPV가 0 이상이면 충족, B/C 0.9 이상이면 보완 필요'); y++;

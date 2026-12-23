@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { calc, verdict, noIrr } from './engine.js';
-import { blank, example, clean, copy, makeStd, putAt, getAt, DEF } from './model.js';
+import { blank, example, setKind, clean, copy, makeStd, putAt, getAt, DEF } from './model.js';
 import { qs, stepNames } from './questions.jsx';
 import Result, { VERDICT, headline, why } from './Result.jsx';
 import Standards from './Standards.jsx';
@@ -19,7 +19,8 @@ function unpack(x) {
   const s = clean(x?.s); if (!s) return null;
   return { s, alts: (Array.isArray(x.alts) ? x.alts : []).slice(0, 3).map(a => ({ n: String(a?.n ?? '대안').slice(0, 20), s: clean(a?.s) })).filter(a => a.s) };
 }
-const start = () => { const x = read(KEY), d = unpack(x); return d ? { cur: { ...d, id: typeof x.id === 'string' ? x.id : null }, past: [], tag: null } : { cur: { s: example(read(STD, {})), alts: [], id: null }, past: [], tag: null }; };
+// 손대지 않은 예시는 늘 최신 기준으로 연다
+const start = () => { const x = read(KEY), d = unpack(x); if (d?.s.ex) d.s.std = makeStd(read(STD, {})); return d ? { cur: { ...d, id: typeof x.id === 'string' ? x.id : null }, past: [], tag: null } : { cur: { s: example(read(STD, {})), alts: [], id: null }, past: [], tag: null }; };
 // 같은 칸을 이어서 고치는 동안에는 되돌리기를 한 번으로 묶는다.
 function reduce(st, a) {
   if (a.end) return st.tag ? { ...st, tag: null } : st;
@@ -67,6 +68,8 @@ export default function Steps() {
   const resetStd = () => { setMy({}); write(STD, {}); send({ fn: x => ({ ...x, s: { ...copy(x.s), std: makeStd() } }) }); setMsg('기준을 처음 값으로 되돌렸습니다.'); };
   const keep = () => { send({ fn: d => { let n = 1; while (d.alts.some(a => a.n === `${n}안`)) n++; return { ...d, alts: [...d.alts.slice(-2), { n: `${n}안`, s: copy(d.s) }] }; } }); setMsg('지금 안을 대안 비교에 넣었습니다.'); if (q !== LAST) go(LAST); };
   const load = (d, pid, file0) => { send({ fn: () => ({ ...d, id: pid }) }); setSaved(pid ? { s: d.s, alts: d.alts } : null); setDlg(false); const n = qs(d.s).length - 1; setSeen(pid !== null || d.s.area ? n : 0); go(pid || file0 ? n : 0); };
+  // 고른 유형은 두고 빈 프로젝트로 시작한다. 되돌리기로 돌아올 수 있다.
+  const fresh = () => { send({ fn: () => ({ s: s.kind ? setKind(blank(my), s.kind) : blank(my), alts: [], id: null }) }); setSaved(null); setDlg(false); const n = s.kind ? 1 : 0; setSeen(n); go(n); setMsg('빈 프로젝트로 시작합니다. 되돌리기를 누르면 이전 내용으로 돌아갑니다.'); };
   const save = async () => {
     const pid = id || newId(), nm = s.nm || '이름 없는 프로젝트', now = cur;
     try {
@@ -75,18 +78,18 @@ export default function Steps() {
       send({ id: pid }); setSaved({ s: now.s, alts: now.alts }); setMsg(user ? '내 계정에 저장했습니다.' : '이 브라우저에 저장했습니다.');
     } catch (e) { setMsg('저장하지 못했습니다. ' + (e.code === 'permission-denied' ? '클라우드 보안 규칙이 새 저장 위치를 막고 있습니다. 위의 파일 저장으로 보관하세요.' : e.message)); }
   };
-  const onFile = async x => { try { const j = JSON.parse(await x.text()), d = unpack(j); if (d) { load(d, null, true); setMsg('파일을 열었습니다. 계속 쓰려면 저장하세요.'); } else setMsg(j?.payload ? '이전 화면에서 만든 파일입니다. 위의 이전 화면에서 여세요.' : '이 앱에서 만든 프로젝트 파일이 아닙니다.'); } catch { setMsg('파일을 읽을 수 없습니다.'); } };
+  const onFile = async x => { try { const j = JSON.parse(await x.text()), d = unpack(j); if (d) { load(d, null, true); setMsg('파일을 열었습니다. 계속 쓰려면 저장하세요.'); } else setMsg(j?.payload ? '예전 앱에서 만든 파일이라 여기서는 열 수 없습니다. 주소 끝에 #old를 붙이면 예전 앱이 열립니다.' : '이 앱에서 만든 프로젝트 파일이 아닙니다.'); } catch { setMsg('파일을 읽을 수 없습니다.'); } };
   const excel = async () => { setBusy(true); try { const m = await import('./exportXlsx.js'); download(new Blob([await m.build(s)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fileNm(s) + ' 사업성검토.xlsx'); } catch (e) { setMsg('엑셀을 만들지 못했습니다. ' + e.message); } setBusy(false); };
   const toFile = () => { download(new Blob([JSON.stringify(pack(cur))], { type: 'application/json' }), fileNm(s) + '.fs'); setMsg('내려받기 폴더에 프로젝트 파일을 저장했습니다.'); }, pick = () => file.current.click();
   const login = async () => { try { await signIn(); } catch (e) { if (!/popup-closed|cancelled/.test(e.code || '')) setMsg('로그인하지 못했습니다. ' + e.message); } };
   const x = { s, c, up, put, end }, ans = q < LAST ? o.a(x) : null, bad = ans?.bad, dirty = !saved || saved.s !== s || saved.alts !== alts;
 
   return <>
-    <header><b>{s.nm || '이름 없는 프로젝트'}</b>
+    <header><div className="ttl"><b>{s.nm || '이름 없는 프로젝트'}</b><button type="button" className={s.ex ? 'new' : ''} onClick={fresh}>새로 시작하기</button></div>
       <button type="button" className="main" onClick={save}>{dirty ? '저장' : '저장됨'}</button><button type="button" onClick={() => setDlg(true)}>프로젝트</button><button type="button" onClick={toFile}>파일 저장</button><button type="button" onClick={pick}>파일 열기</button><button type="button" onClick={() => setView(view === 'std' ? 'ask' : 'std')}>기준</button><button type="button" disabled={!past.length} onClick={() => send({ undo: 1 })}>되돌리기</button>
-      {user ? <><span className="who">{user.name}</span><button type="button" onClick={() => signOut()}>로그아웃</button></> : cloudReady && <button type="button" onClick={login}>구글 로그인</button>}<a href="#old">이전 화면</a></header>
+      {user ? <><span className="who">{user.name}</span><button type="button" onClick={() => signOut()}>로그아웃</button></> : cloudReady && <button type="button" onClick={login}>구글 로그인</button>}</header>
     <input ref={file} type="file" hidden onChange={e => { const x = e.target.files[0]; if (x) onFile(x); e.target.value = ''; }} />
-    {view === 'std' ? <Standards {...{ s, setStd, end }} reset={resetStd} edited={Object.keys(my).length > 0} back={() => go(q)} /> : <>
+    {view === 'std' ? <Standards {...{ s, setStd, end }} reset={resetStd} edited={Object.keys(my).length > 0 || JSON.stringify(s.std) !== JSON.stringify(DEF)} back={() => go(q)} /> : <>
       <nav aria-label="단계">{stepNames(s).map((n, k) => <button type="button" key={n} className={k === o.s ? 'now' : k < o.s ? 'past' : ''} aria-current={k === o.s ? 'step' : undefined} onClick={() => go(Q.findIndex(y => y.s === k))}>{n}</button>)}</nav>
       <main><div>
         {q === LAST ? <form onSubmit={e => e.preventDefault()}><h1 ref={h1} tabIndex={-1} className={c.mg < 0 || !s.area ? 'no' : ''}>{headline(s, c)}</h1><p className="help" style={{ fontSize: 17, color: 'var(--ink)' }}>{s.area ? why(s, c) : '첫 질문으로 돌아가 대지면적을 넣으면 결과를 볼 수 있습니다.'}</p><div className="go"><button type="button" onClick={() => go(s.area ? q - 1 : 0)}>이전</button><button type="button" className="n" disabled={busy || !s.area} onClick={excel}>{busy ? '만드는 중' : '엑셀로 내보내기'}</button></div></form>
@@ -96,10 +99,10 @@ export default function Steps() {
         {q < LAST && (q > 0 || seen > 0) && <section id="log"><h2>지금까지 답한 것</h2>{Q.slice(0, LAST).map((y, k) => k <= seen && k !== q && <button type="button" key={y.k} onClick={() => go(k)}><span>{y.k}</span><b>{y.l(x)}</b><i>고치기</i></button>)}</section>}
       </div>
       <div className="pic"><Pic s={s} c={c} hot={o.hot} /><div className="key" aria-live="polite">{[['판정', s.area ? (dev ? VERDICT : { good: '충족', maybe: '보완 필요', hard: '부족' })[verdict(s, c)] : '입력 전', c.mg < 0], dev ? ['이익률', pct(c.mg), c.mg < 0] : ['NPV', eok(c.npv), c.npv < 0], ['B/C', f(c.bc, 2), c.bc < 1], ['IRR(연)', c.irr == null ? noIrr(c) : pct(c.irr), c.irr == null || c.irr < 0]].map(([n, v, b]) => <div key={n}><span>{n}</span><b className={b ? 'no' : ''}>{v}</b></div>)}</div>
-        {s.ex && <p className="note">예시 값입니다. 프로젝트에서 새 프로젝트를 누르면 빈 화면으로 시작합니다.</p>}</div></main>
+        {s.ex && <p className="note">예시 값입니다. 위의 새로 시작하기를 누르면 내 프로젝트를 처음부터 입력합니다.</p>}</div></main>
       {q === LAST && s.area > 0 && <Result {...{ s, c, alts, keep, go, excel, busy, toFile }} open={i => { send({ fn: d => ({ ...d, s: copy(d.alts[i].s) }) }); setMsg(`${alts[i].n}을 열었습니다. 되돌리기로 돌아갈 수 있습니다.`); }} del={i => send({ fn: d => ({ ...d, alts: d.alts.filter((_, j) => j !== i) }) })} />}
     </>}
-    {dlg && <Projects {...{ user }} onPick={() => { setDlg(false); pick(); }} curId={id} say={setMsg} close={() => setDlg(false)} forget={pid => { if (pid === id) { send({ id: null }); setSaved(null); } }} onOpen={load} onNew={() => load({ s: blank(my), alts: [] }, null)} onExample={() => load({ s: example(my, s.kind || 'mix'), alts: [] }, null)} onExport={toFile} />}
+    {dlg && <Projects {...{ user }} onPick={() => { setDlg(false); pick(); }} curId={id} say={setMsg} close={() => setDlg(false)} forget={pid => { if (pid === id) { send({ id: null }); setSaved(null); } }} onOpen={load} onNew={fresh} onExample={() => load({ s: example(my, s.kind || 'mix'), alts: [] }, null)} onExport={toFile} />}
     {msg && <div className="msg" role="status">{msg}</div>}
   </>;
 }

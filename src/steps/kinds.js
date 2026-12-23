@@ -16,6 +16,9 @@ export const KIND = {
 };
 export const FAC = ['museum', 'exhibit', 'library', 'gym', 'culture', 'etc'];
 for (const k of FAC) Object.assign(KIND[k], { us: [4], w: [0, 0, 0, 0, 100], sm: [0, 0, 0, 0, 0] });
+// hard: 설계 대가기준의 제3종(복잡), hardS: 책임감리 요율의 복잡한 공종
+for (const k of ['museum', 'exhibit', 'library', 'gym', 'culture']) KIND[k].hard = 1;
+for (const k of ['museum', 'exhibit', 'gym', 'culture']) KIND[k].hardS = 1;
 export const kindOf = s => KIND[s.kind] || KIND.mix;
 export const modeOf = s => kindOf(s).m;
 export const OWN = { pri: '민간', pub: '공공' };
