@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="asset_statements" translatable="false">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://feasibility-simulator.vercel.app\"}}]</string>
+  <color name="icon_back">#BB44BB</color>
+  <style name="App" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar"><item name="android:windowBackground">@android:color/white</item></style>
+</resources>

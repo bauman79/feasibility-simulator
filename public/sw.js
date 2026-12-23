@@ -1,38 +1,40 @@
-// 건축사업 사업성 검토기 — Service Worker v6.0
-const CACHE = "feasibility-v6";
-const ASSETS = ["/", "/index.html", "/manifest.json"];
+// 서비스워커: 설치해서 쓰는 앱이 인터넷 없이도 열리게 한다.
+// 화면(HTML)은 네트워크 우선이라 새로 배포한 버전이 바로 보인다. 이름에 해시가 붙은 파일은 받아 둔 것을 쓴다.
+const CACHE = 'feasibility-v7';
+const SHELL = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png'];
 
-// 설치: 핵심 파일 캐시
-self.addEventListener("install", e => {
-  e.waitUntil(
-    caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting())
-  );
+// 지금 배포된 파일 목록(vite.config.js가 만든다)을 읽어 없는 것을 받고, 지난 배포의 파일은 지운다.
+async function sync() {
+  const res = await fetch('/asset-list.json', { cache: 'no-store' });
+  if (!res.ok) return;
+  const want = await res.json();
+  const cache = await caches.open(CACHE), have = (await cache.keys()).map(r => new URL(r.url).pathname);
+  await Promise.all(want.filter(p => !have.includes(p)).map(p => cache.add(p)));
+  await Promise.all(have.filter(p => p.startsWith('/assets/') && !want.includes(p)).map(p => cache.delete(p)));
+}
+
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(sync));
+  self.skipWaiting();
 });
-
-// 활성화: 오래된 캐시 삭제
-self.addEventListener("activate", e => {
-  e.waitUntil(
-    caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
-    ).then(() => self.clients.claim())
-  );
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
-
-// 요청 처리: 네트워크 우선 → 캐시 폴백
-self.addEventListener("fetch", e => {
-  // 외부 도메인(토지이음 등)은 캐시하지 않음
-  if (!e.request.url.startsWith(self.location.origin)) return;
-
-  e.respondWith(
-    fetch(e.request)
-      .then(res => {
-        // 성공 시 캐시 업데이트
-        if (res && res.status === 200) {
-          const clone = res.clone();
-          caches.open(CACHE).then(c => c.put(e.request, clone));
+self.addEventListener('fetch', event => {
+  const { request } = event, url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (request.mode === 'navigate') {
+    event.respondWith((async () => {
+      try {
+        const res = await fetch(request);
+        if (res.ok && (res.headers.get('content-type') || '').includes('text/html')) {
+          const copy = res.clone();
+          event.waitUntil(caches.open(CACHE).then(c => c.put('/', copy)).then(sync).catch(() => {}));
         }
         return res;
-      })
-      .catch(() => caches.match(e.request))
-  );
+      } catch { return (await caches.match('/')) || Response.error(); }
+    })());
+    return;
+  }
+  if (url.pathname.startsWith('/assets/') || SHELL.includes(url.pathname)) event.respondWith(caches.match(request).then(hit => hit || fetch(request)));
 });

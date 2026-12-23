@@ -1,0 +1,5 @@
+# 서명 키는 저장소에 올리지 않는다. 잃어버리면 기존 앱 위에 덮어 설치할 수 없다.
+*.keystore
+keystore.pass
+*.apk
+*.idsig

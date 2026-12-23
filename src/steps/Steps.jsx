@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { calc, verdict } from './engine.js';
+import { calc, verdict, noIrr } from './engine.js';
 import { blank, example, clean, copy, makeStd, putAt, getAt, DEF } from './model.js';
-import { Q, LAST, STEP } from './questions.jsx';
+import { qs, stepNames } from './questions.jsx';
 import Result, { VERDICT, headline, why } from './Result.jsx';
 import Standards from './Standards.jsx';
 import { picture } from './picture.js';
-import { f, pct } from './fmt.js';
+import { f, eok, pct } from './fmt.js';
 import { cloudReady, onUser, signIn, signOut, saveStep, listSteps, loadStep, deleteStep } from '../firebase.js';
 import './steps.css';
 
@@ -36,16 +36,15 @@ function Pic({ s, c, hot }) {
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 const fileNm = s => (s.nm || '사업성검토').replace(/[\\/:*?"<>|]/g, ' ').trim() || '사업성검토';
 
-function Projects({ user, curId, onOpen, onNew, onExample, onFile, onExport, close, say, forget }) {
-  const ref = useRef(null), file = useRef(null), [list, setList] = useState(null), [ask, setAsk] = useState(null);
+function Projects({ user, curId, onOpen, onNew, onExample, onPick, onExport, close, say, forget }) {
+  const ref = useRef(null), [list, setList] = useState(null), [ask, setAsk] = useState(null);
   const local = () => Object.entries(read(LIST, {})).map(([id, v]) => ({ id, name: v.name, at: v.at ? new Date(v.at) : null })).sort((a, b) => (b.at || 0) - (a.at || 0));
   useEffect(() => { ref.current.showModal(); }, []);
   useEffect(() => { let on = true; (user ? listSteps(user.uid) : Promise.resolve(local())).then(x => on && setList(x), e => { if (on) { setList([]); say('목록을 읽지 못했습니다. ' + e.message); } }); return () => { on = false; }; }, [user, say]);
   const open = async id => { try { const d = unpack(user ? await loadStep(user.uid, id) : read(LIST, {})[id]?.data); if (d) onOpen(d, id); else say('저장된 내용을 읽을 수 없습니다.'); } catch (e) { say('불러오지 못했습니다. ' + e.message); } };
   const del = async id => { try { if (user) await deleteStep(user.uid, id); else { const l = read(LIST, {}); delete l[id]; write(LIST, l); } setList(l => l.filter(x => x.id !== id)); setAsk(null); forget(id); } catch (e) { say('삭제하지 못했습니다. ' + e.message); } };
   return <dialog ref={ref} onClose={close} aria-labelledby="pjh"><h2 id="pjh">프로젝트</h2><p>{user ? '내 구글 계정에 저장한 프로젝트입니다.' : '이 브라우저에 저장한 프로젝트입니다. 로그인하면 다른 기기에서도 열 수 있습니다.'}</p>
-    <div className="chips"><button type="button" onClick={onNew}>새 프로젝트</button><button type="button" onClick={onExample}>예시 열기</button><button type="button" onClick={() => file.current.click()}>파일 열기</button><button type="button" onClick={onExport}>파일로 보관</button></div>
-    <input ref={file} type="file" accept=".fs,.json" hidden onChange={e => { const x = e.target.files[0]; if (x) onFile(x); e.target.value = ''; }} />
+    <div className="chips"><button type="button" onClick={onNew}>새 프로젝트</button><button type="button" onClick={onExample}>예시 열기</button><button type="button" onClick={onPick}>파일 열기</button><button type="button" onClick={onExport}>파일로 저장</button></div>
     {list === null ? <p>불러오는 중입니다.</p> : !list.length ? <p>저장한 프로젝트가 없습니다.</p> : list.map(x => <div className="pj" key={x.id}>
       <button type="button" className="o" onClick={() => open(x.id)}><b>{x.name || '이름 없는 프로젝트'}</b><small>{x.id === curId ? '지금 열려 있음, ' : ''}{x.at?.toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })}</small></button>
       {ask === x.id ? <button type="button" className="lk no" onClick={() => del(x.id)}>영구 삭제</button> : <button type="button" className="lk" onClick={() => setAsk(x.id)}>삭제</button>}{ask === x.id ? <button type="button" className="lk" onClick={() => setAsk(null)}>취소</button> : <span />}</div>)}
@@ -54,9 +53,9 @@ function Projects({ user, curId, onOpen, onNew, onExample, onFile, onExport, clo
 
 export default function Steps() {
   const [st, send] = useReducer(reduce, null, start), { cur, past } = st, { s, alts, id } = cur;
-  const [q, setQ] = useState(() => { const n = read(KEY)?.q; return Number.isInteger(n) ? Math.min(LAST, Math.max(0, n)) : 0; }), [seen, setSeen] = useState(() => Math.min(LAST, read(KEY)?.seen || q));
+  const [q0, setQ] = useState(() => { const n = read(KEY)?.q; return Number.isInteger(n) ? Math.min(qs(s).length - 1, Math.max(0, n)) : 0; }), [seen, setSeen] = useState(() => Math.min(qs(s).length - 1, read(KEY)?.seen || q0));
   const [view, setView] = useState('ask'), [dlg, setDlg] = useState(false), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [user, setUser] = useState(null), [my, setMy] = useState(() => read(STD, {})), [saved, setSaved] = useState(null);
-  const h1 = useRef(null), c = useMemo(() => calc(s), [s]), o = Q[q];
+  const h1 = useRef(null), file = useRef(null), c = useMemo(() => calc(s), [s]), Q = qs(s), LAST = Q.length - 1, q = Math.min(q0, LAST), o = Q[q], dev = c.md === 'dev';
   useEffect(() => onUser(setUser), []);
   useEffect(() => { write(KEY, { ...pack(cur), id: cur.id, q, seen }); }, [cur, q, seen]);
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(''), 5000); return () => clearTimeout(t); }, [msg]);
@@ -67,26 +66,28 @@ export default function Steps() {
   const setStd = (k, v) => { const d = getAt(DEF, k), n = v ?? d, m = { ...my }; if (n === d) delete m[k]; else m[k] = n; setMy(m); write(STD, m); send({ tag: 'std' + k, fn: x => { const y = copy(x.s); putAt(y.std, k, n); return { ...x, s: y }; } }); };
   const resetStd = () => { setMy({}); write(STD, {}); send({ fn: x => ({ ...x, s: { ...copy(x.s), std: makeStd() } }) }); setMsg('기준을 처음 값으로 되돌렸습니다.'); };
   const keep = () => { send({ fn: d => { let n = 1; while (d.alts.some(a => a.n === `${n}안`)) n++; return { ...d, alts: [...d.alts.slice(-2), { n: `${n}안`, s: copy(d.s) }] }; } }); setMsg('지금 안을 대안 비교에 넣었습니다.'); if (q !== LAST) go(LAST); };
-  const load = (d, pid) => { send({ fn: () => ({ ...d, id: pid }) }); setSaved(pid ? { s: d.s, alts: d.alts } : null); setDlg(false); setSeen(LAST); go(pid ? LAST : 0); };
+  const load = (d, pid, file0) => { send({ fn: () => ({ ...d, id: pid }) }); setSaved(pid ? { s: d.s, alts: d.alts } : null); setDlg(false); const n = qs(d.s).length - 1; setSeen(pid !== null || d.s.area ? n : 0); go(pid || file0 ? n : 0); };
   const save = async () => {
     const pid = id || newId(), nm = s.nm || '이름 없는 프로젝트', now = cur;
     try {
       if (user) await saveStep(user.uid, pid, nm, pack(now));
       else { const l = read(LIST, {}); l[pid] = { name: nm, at: Date.now(), data: pack(now) }; if (!write(LIST, l)) throw new Error('브라우저 저장 공간이 부족합니다.'); }
       send({ id: pid }); setSaved({ s: now.s, alts: now.alts }); setMsg(user ? '내 계정에 저장했습니다.' : '이 브라우저에 저장했습니다.');
-    } catch (e) { setMsg('저장하지 못했습니다. ' + (e.code === 'permission-denied' ? '클라우드 보안 규칙이 새 저장 위치를 막고 있습니다. 프로젝트 창에서 파일로 보관하세요.' : e.message)); }
+    } catch (e) { setMsg('저장하지 못했습니다. ' + (e.code === 'permission-denied' ? '클라우드 보안 규칙이 새 저장 위치를 막고 있습니다. 위의 파일 저장으로 보관하세요.' : e.message)); }
   };
-  const onFile = async x => { try { const d = unpack(JSON.parse(await x.text())); if (d) load(d, null); else setMsg('이 화면에서 만든 프로젝트 파일이 아닙니다.'); } catch { setMsg('파일을 읽을 수 없습니다.'); } };
+  const onFile = async x => { try { const j = JSON.parse(await x.text()), d = unpack(j); if (d) { load(d, null, true); setMsg('파일을 열었습니다. 계속 쓰려면 저장하세요.'); } else setMsg(j?.payload ? '이전 화면에서 만든 파일입니다. 위의 이전 화면에서 여세요.' : '이 앱에서 만든 프로젝트 파일이 아닙니다.'); } catch { setMsg('파일을 읽을 수 없습니다.'); } };
   const excel = async () => { setBusy(true); try { const m = await import('./exportXlsx.js'); download(new Blob([await m.build(s)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fileNm(s) + ' 사업성검토.xlsx'); } catch (e) { setMsg('엑셀을 만들지 못했습니다. ' + e.message); } setBusy(false); };
+  const toFile = () => { download(new Blob([JSON.stringify(pack(cur))], { type: 'application/json' }), fileNm(s) + '.fs'); setMsg('내려받기 폴더에 프로젝트 파일을 저장했습니다.'); }, pick = () => file.current.click();
   const login = async () => { try { await signIn(); } catch (e) { if (!/popup-closed|cancelled/.test(e.code || '')) setMsg('로그인하지 못했습니다. ' + e.message); } };
   const x = { s, c, up, put, end }, ans = q < LAST ? o.a(x) : null, bad = ans?.bad, dirty = !saved || saved.s !== s || saved.alts !== alts;
 
   return <>
     <header><b>{s.nm || '이름 없는 프로젝트'}</b>
-      <button type="button" className="main" onClick={save}>{dirty ? '저장' : '저장됨'}</button><button type="button" onClick={() => setDlg(true)}>프로젝트</button><button type="button" onClick={() => setView(view === 'std' ? 'ask' : 'std')}>기준</button><button type="button" disabled={!past.length} onClick={() => send({ undo: 1 })}>되돌리기</button>
+      <button type="button" className="main" onClick={save}>{dirty ? '저장' : '저장됨'}</button><button type="button" onClick={() => setDlg(true)}>프로젝트</button><button type="button" onClick={toFile}>파일 저장</button><button type="button" onClick={pick}>파일 열기</button><button type="button" onClick={() => setView(view === 'std' ? 'ask' : 'std')}>기준</button><button type="button" disabled={!past.length} onClick={() => send({ undo: 1 })}>되돌리기</button>
       {user ? <><span className="who">{user.name}</span><button type="button" onClick={() => signOut()}>로그아웃</button></> : cloudReady && <button type="button" onClick={login}>구글 로그인</button>}<a href="#old">이전 화면</a></header>
+    <input ref={file} type="file" hidden onChange={e => { const x = e.target.files[0]; if (x) onFile(x); e.target.value = ''; }} />
     {view === 'std' ? <Standards {...{ s, setStd, end }} reset={resetStd} edited={Object.keys(my).length > 0} back={() => go(q)} /> : <>
-      <nav aria-label="단계">{STEP.map((n, k) => <button type="button" key={n} className={k === o.s ? 'now' : k < o.s ? 'past' : ''} aria-current={k === o.s ? 'step' : undefined} onClick={() => go(Q.findIndex(y => y.s === k))}>{n}</button>)}</nav>
+      <nav aria-label="단계">{stepNames(s).map((n, k) => <button type="button" key={n} className={k === o.s ? 'now' : k < o.s ? 'past' : ''} aria-current={k === o.s ? 'step' : undefined} onClick={() => go(Q.findIndex(y => y.s === k))}>{n}</button>)}</nav>
       <main><div>
         {q === LAST ? <form onSubmit={e => e.preventDefault()}><h1 ref={h1} tabIndex={-1} className={c.mg < 0 || !s.area ? 'no' : ''}>{headline(s, c)}</h1><p className="help" style={{ fontSize: 17, color: 'var(--ink)' }}>{s.area ? why(s, c) : '첫 질문으로 돌아가 대지면적을 넣으면 결과를 볼 수 있습니다.'}</p><div className="go"><button type="button" onClick={() => go(s.area ? q - 1 : 0)}>이전</button><button type="button" className="n" disabled={busy || !s.area} onClick={excel}>{busy ? '만드는 중' : '엑셀로 내보내기'}</button></div></form>
           : <form onSubmit={e => { e.preventDefault(); go(q + 1); }}><h1 ref={h1} tabIndex={-1}>{o.h}</h1><p className="help">{typeof o.p === 'function' ? o.p(x) : o.p}</p><div key={q}>{o.b(x)}</div>
@@ -94,11 +95,11 @@ export default function Steps() {
             <div className="go">{q > 0 && <button type="button" onClick={() => go(q - 1)}>이전</button>}<button className="n">{q === LAST - 1 ? '결과 보기' : '다음'}</button></div></form>}
         {q < LAST && (q > 0 || seen > 0) && <section id="log"><h2>지금까지 답한 것</h2>{Q.slice(0, LAST).map((y, k) => k <= seen && k !== q && <button type="button" key={y.k} onClick={() => go(k)}><span>{y.k}</span><b>{y.l(x)}</b><i>고치기</i></button>)}</section>}
       </div>
-      <div className="pic"><Pic s={s} c={c} hot={o.hot} /><div className="key" aria-live="polite">{[['판정', s.area ? VERDICT[verdict(s, c)] : '입력 전', c.mg < 0], ['이익률', pct(c.mg), c.mg < 0], ['B/C', f(c.bc, 2), c.bc < 1], ['IRR(연)', pct(c.irr), c.irr == null || c.irr < 0]].map(([n, v, b]) => <div key={n}><span>{n}</span><b className={b ? 'no' : ''}>{v}</b></div>)}</div>
-        {s.ex && <p className="note">예시 대지입니다. 프로젝트에서 새 프로젝트를 누르면 빈 화면으로 시작합니다.</p>}</div></main>
-      {q === LAST && s.area > 0 && <Result {...{ s, c, alts, keep, go, excel, busy }} open={i => { send({ fn: d => ({ ...d, s: copy(d.alts[i].s) }) }); setMsg(`${alts[i].n}을 열었습니다. 되돌리기로 돌아갈 수 있습니다.`); }} del={i => send({ fn: d => ({ ...d, alts: d.alts.filter((_, j) => j !== i) }) })} />}
+      <div className="pic"><Pic s={s} c={c} hot={o.hot} /><div className="key" aria-live="polite">{[['판정', s.area ? (dev ? VERDICT : { good: '충족', maybe: '보완 필요', hard: '부족' })[verdict(s, c)] : '입력 전', c.mg < 0], dev ? ['이익률', pct(c.mg), c.mg < 0] : ['NPV', eok(c.npv), c.npv < 0], ['B/C', f(c.bc, 2), c.bc < 1], ['IRR(연)', c.irr == null ? noIrr(c) : pct(c.irr), c.irr == null || c.irr < 0]].map(([n, v, b]) => <div key={n}><span>{n}</span><b className={b ? 'no' : ''}>{v}</b></div>)}</div>
+        {s.ex && <p className="note">예시 값입니다. 프로젝트에서 새 프로젝트를 누르면 빈 화면으로 시작합니다.</p>}</div></main>
+      {q === LAST && s.area > 0 && <Result {...{ s, c, alts, keep, go, excel, busy, toFile }} open={i => { send({ fn: d => ({ ...d, s: copy(d.alts[i].s) }) }); setMsg(`${alts[i].n}을 열었습니다. 되돌리기로 돌아갈 수 있습니다.`); }} del={i => send({ fn: d => ({ ...d, alts: d.alts.filter((_, j) => j !== i) }) })} />}
     </>}
-    {dlg && <Projects {...{ user, onFile }} curId={id} say={setMsg} close={() => setDlg(false)} forget={pid => { if (pid === id) { send({ id: null }); setSaved(null); } }} onOpen={load} onNew={() => load({ s: blank(my), alts: [] }, null)} onExample={() => load({ s: example(my), alts: [] }, null)} onExport={() => download(new Blob([JSON.stringify(pack(cur))], { type: 'application/json' }), fileNm(s) + '.fs')} />}
+    {dlg && <Projects {...{ user }} onPick={() => { setDlg(false); pick(); }} curId={id} say={setMsg} close={() => setDlg(false)} forget={pid => { if (pid === id) { send({ id: null }); setSaved(null); } }} onOpen={load} onNew={() => load({ s: blank(my), alts: [] }, null)} onExample={() => load({ s: example(my, s.kind || 'mix'), alts: [] }, null)} onExport={toFile} />}
     {msg && <div className="msg" role="status">{msg}</div>}
   </>;
 }

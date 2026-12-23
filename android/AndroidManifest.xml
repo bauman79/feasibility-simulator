@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.vercel.feasibility">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <queries>
+    <intent><action android:name="android.support.customtabs.action.CustomTabsService" /></intent>
+    <intent><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="https" /></intent>
+  </queries>
+  <application android:label="사업성검토기" android:icon="@mipmap/icon" android:theme="@style/App" android:allowBackup="false">
+    <!-- 크롬이 이 앱과 웹사이트의 관계를 확인할 때 읽는다. 반대쪽은 public/.well-known/assetlinks.json -->
+    <meta-data android:name="asset_statements" android:resource="@string/asset_statements" />
+    <activity android:name=".MainActivity" android:exported="true">
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+      <intent-filter android:autoVerify="true">
+        <action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="https" android:host="feasibility-simulator.vercel.app" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>
