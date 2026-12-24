@@ -1,11 +1,12 @@
 // 단계별 화면의 계산. 화면과 무관한 순수 함수만 둔다. 금액 단위는 만원, 면적은 ㎡, 기간은 분기.
 import { kindOf, modeOf } from './kinds.js';
 import { udCalc } from './ud.js';
+import { csPrice } from './price.js';
 export const U = ['주거', '상가', '업무', '숙박', '공공시설'];
 export const sum = a => a.reduce((s, x) => s + x, 0);
 const at = (o, k) => k.split('.').reduce((x, p) => x?.[p], o);
 // 기준값. 공공은 시설별 기준, 사업 방식별 기준, 공통 기준 순서로 찾는다.
-export const stdOf = (s, k) => { const m = modeOf(s); return (m === 'pub' ? at(s.std.fac[s.kind], k) : undefined) ?? (m === 'dev' ? undefined : at(s.std[m], k)) ?? (m === 'udp' ? at(s.std.ud, k) : undefined) ?? at(s.std, k); };
+export const stdOf = (s, k) => { const m = modeOf(s); return csPrice(s, k) ?? (m === 'pub' ? at(s.std.fac[s.kind], k) : undefined) ?? (m === 'dev' ? undefined : at(s.std[m], k)) ?? (m === 'udp' ? at(s.std.ud, k) : undefined) ?? at(s.std, k); };
 // 프로젝트에서 직접 고친 값이 있으면 그 값, 없으면 기준값.
 export const val = (s, k) => s.ov[k] ?? stdOf(s, k);
 export const zoneOf = s => s.std.zones[s.zone];

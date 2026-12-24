@@ -1,5 +1,6 @@
 // 사업성 검토 보고서(PDF, A4 세로). 글자는 그림이 아니라 진짜 글자라서 찾기와 복사가 된다.
 // 문체는 개조식 명사형, 위계는 1. → 1) → - 를 지킨다. 표의 금액은 백만원.
+import { csNote, csOf, csPrice } from './price.js';
 import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { U, calc, val, stdOf, zoneOf, sum, yearly, solve, verdict, noIrr } from './engine.js';
@@ -155,7 +156,7 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
 
     h1('총사업비'); h2('1) 항목별 사업비'); unit(); const per = x => f(x / (c.cost || 1) * 100, 1) + '%', o2 = c.lots.filter(x => x.b), ds = sum(o2.map(x => x.b.design + x.b.superv)), pc = sum(o2.map(x => x.b.cont + x.b.pm));
     table([['항목', 26], ['산출 근거', 42], ['금액', 18, 'r'], ['비율', 12, 'r']], [rp ? c.land > 0 && ['사들이는 땅', `${f(A * heldOf(s).own)}㎡ × ${f(s.land)}만원/㎡`, c.land] : ['토지비', `${f(A)}㎡ × ${f(s.land)}만원/㎡`, c.land], c.tax > 0 && ['토지 취득세', `토지비 × ${f(v('tax.land'), 1)}%`, c.tax], [rp ? '지장물 보상·이주대책' : '보상 부대비·이주대책', `${rp ? '땅값' : '토지비'} × ${f(v('comp'), 1)}%`, c.comp], ['조성공사비', `${f(A)}㎡ × ${f(v('dev'), 1)}만원/㎡`, c.devC], ['조사·설계·관리', `조성공사비 × ${f(v('soft'), 1)}%`, c.soft], ['조성 예비비', `조성공사비 × ${f(v('cont'), 1)}%`, c.cont1], c.extra > 0 && ['구역 밖 시설 등', '직접 입력', c.extra], c.con > 0 && ['건축공사비', '용지별 연면적 × 용도별 단가', c.con], ds > 0 && ['건축 설계·감리', '용지별 공사비 구간 요율', ds], pc > 0 && ['건축 예비비·사업관리', `공사비 × ${f(v('cont') + v('pm'), 1)}%`, pc], c.sell > 0 && ['분양 경비', `분양수입 × ${f(v('sell'), 1)}%`, c.sell], ['부담금과 건물 취득세', '아래 2) 참조', c.chg], c.setOut > 0.5 && ['청산금 교부', '환지계획 참조', c.setOut], ['금융비용', `금리 ${f(v('rate'), 2)}%, 자기자본 ${f(v('eq'))}%`, c.fin]].filter(Boolean).map(q => [q[0], q[1], mil(q[2]), per(q[2])]).concat([{ r: ['합계', `조성원가 ${f(c.real)}만원/㎡`, mil(c.cost), '100.0%'], b: 1 }]));
-    note('부가가치세, 법인세 제외.');
+    note('부가가치세, 법인세 제외.'); { const q = csNote(s, [2, 4].filter(u => c.lots.some(x => x.b && x.g[u] > 0))); if (q) note(`${q.includes('공공청사') ? '업무·공공시설 ' : ''}공사비 단가: ${q}.`); }
     h2('2) 부담금 검토'); unit(); table([['항목', 25], ['판단', 13, 'c'], ['사유', 40], ['금액', 14, 'r']], c.charges.map(x => [x.nm, x.on ? '반영' : x.st === 'may' ? '확인 필요' : '제외', noun(x.why), x.on ? mil(x.val) : '-']).concat([{ r: ['합계', '', '', mil(c.chg)], b: 1 }]));
 
     h1('용지별 사업성'); h2('1) 용지별 수입과 이익'); unit();
@@ -231,7 +232,7 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
     !pub && ['금융비용', `평균 금리 ${f(c.rate0, 2)}%, 준공까지`, mil(c.fin), per(c.fin)],
     { r: ['합계', c.gfa ? `지상 연면적 기준 ${f(c.cost / c.gfa)}만원/㎡` : '', mil(c.cost), '100.0%'], b: 1 },
   ]);
-  note(dev ? '부가가치세, 법인세, 종합부동산세 제외.' : '공사비 단가에 부가가치세 포함.');
+  note(dev ? '부가가치세, 법인세, 종합부동산세 제외.' : '공사비 단가에 부가가치세 포함.'); { const q = csNote(s, [0, 1, 2, 3, 4].filter(u => c.gfaU[u] > 0)); if (q) note(`공사비 단가: ${q}.`); }
   h2('2) 부담금 검토'); unit();
   table([['항목', 25], ['판단', 13, 'c'], ['사유', 40], ['금액', 14, 'r']], c.charges.map(x => [x.nm, x.on ? '반영' : x.st === 'may' ? '확인 필요' : '제외', noun(x.why), x.on ? mil(x.val) : '-']).concat([{ r: ['합계', '', '', mil(c.chg)], b: 1 }]));
   h2('3) 재원 구성'); unit();
@@ -302,7 +303,7 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
   // ── 적용 기준 ──
   h1('적용 기준과 확인할 사항');
   const ZS = [s.zone, ...(ud ? c.lots.map(x => x.l.zone) : [])], inZ = q => ZS.some(z => q.startsWith(`zones.${z}.`));
-  const G = groupsFor(s), used = G.filter(g => !(g.t.startsWith('용적률') && !g.items.some(i => inZ(i[0])))), diff = g => g.table ? JSON.stringify(s.std[g.table]) !== JSON.stringify(DEF[g.table]) : g.items.some(([q]) => (!q.startsWith('zones.') || inZ(q)) && getAt(s.std, q) !== getAt(DEF, q));
+  const G = groupsFor(s), used = G.filter(g => !(g.t.startsWith('용적률') && !g.items.some(i => inZ(i[0]))) && !(g.items?.[0][0].startsWith('px.') && !(csOf(s) !== 'own' && ['avg', g.items[0][0].split('.')[1]].includes(csOf(s)))) && !(g.t.endsWith('(앱의 처음 값)') && csOf(s) !== 'own')), diff = g => g.table ? JSON.stringify(s.std[g.table]) !== JSON.stringify(DEF[g.table]) : g.items.some(([q]) => (!q.startsWith('zones.') || inZ(q)) && !(q.startsWith('px.') && s.std.px.ym !== DEF.px.ym) && getAt(s.std, q) !== getAt(DEF, q));
   h2('1) 확정 전 확인할 사항');
   const reg0 = c.charges.filter(x => x.on && !x.edited && REGION.includes(x.id)).map(x => x.nm), chk = used.filter(g => g.st === 'chk').map(g => g.t);
   if (reg0.length) para(`${reg0.join(', ')}: 지역과 연도별 고시 단가 확인 필요.`);
@@ -319,8 +320,8 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
     if (i.length) { h2('2) 직접 입력한 조건'); table([['항목', 40], ['적용값', 20, 'r'], ['기준값', 20, 'r'], ['단위', 20]], i); }
     h2(`${i.length ? 3 : 2}) 기준값의 근거`);
   }
-  const show = g => { if (g.table && ud) return '용지별 공사비 구간에 따라 적용'; if (g.table) return g.table === 'superv' || g.table === 'supervG' ? `공사비 ${eok(c.con)}원 구간 ${f(c.supervR, 2)}%` : `공사비 ${eok(c.con)}원 구간 ${f(c.designR, 2)}%`; const it = g.items.filter(([q]) => !q.startsWith('zones.') || inZ(q)); return it.slice(0, ud && g.t.startsWith('용적률') ? 12 : 6).map(([q, n, u]) => { const x = getAt(s.std, q); return `${n} ${f(x, Number.isInteger(x) ? 0 : 2)}${u ? ' ' + u : ''}`; }).join(', ') + (it.length > (ud && g.t.startsWith('용적률') ? 12 : 6) ? ` 외 ${it.length - 6}개` : ''); };
-  table([['기준', 22], ['상태', 12, 'c'], ['출처', 28], ['기준값', 38]], used.map(g => [g.t, diff(g) ? { t: '직접 수정', b: 1 } : { t: ST[g.st], c: g.st === 'chk' ? BAD : INK }, diff(g) ? '사용자 입력' : (g.src || '-').replace('예전 앱', '기존 검토 자료'), show(g)]), { z: 7.8 });
+  const show = g => { if (g.table && ud) return '용지별 공사비 구간에 따라 적용'; if (g.table) return g.table === 'superv' || g.table === 'supervG' ? `공사비 ${eok(c.con)}원 구간 ${f(c.supervR, 2)}%` : `공사비 ${eok(c.con)}원 구간 ${f(c.designR, 2)}%`; const it = g.items.filter(([q]) => (!q.startsWith('zones.') || inZ(q)) && (q.startsWith('px.') || csPrice(s, q.replace(/^ud\./, '')) == null)); return it.slice(0, ud && g.t.startsWith('용적률') ? 12 : 6).map(([q, n, u]) => { const x = getAt(s.std, q); return `${n} ${f(x, Number.isInteger(x) ? 0 : 2)}${u ? ' ' + u : ''}`; }).join(', ') + (it.length > (ud && g.t.startsWith('용적률') ? 12 : 6) ? ` 외 ${it.length - 6}개` : ''); };
+  table([['기준', 22], ['상태', 12, 'c'], ['출처', 28], ['기준값', 38]], used.map(g => [g.t, diff(g) ? { t: '직접 수정', b: 1 } : { t: ST[g.st], c: g.st === 'chk' ? BAD : INK }, diff(g) ? '사용자 입력' : (g.src || '-').replace('예전 앱', '기존 검토 자료'), show(g)].map((x, i) => (i ? x : x.replace(' (앱의 처음 값)', '')))), { z: 7.8 });
   note(`원문 확인일 ${CHECKED}. 요율표는 공사비 구간 사이를 직선보간하여 적용.`);
   note('본 검토는 기획 단계의 개략 분석으로 감정평가, 예비타당성조사, 투자심사를 대신하지 않음.');
 

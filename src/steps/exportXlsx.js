@@ -1,3 +1,4 @@
+import { csNote } from './price.js';
 import ExcelJS from 'exceljs';
 import { U, calc, val, zoneOf, farOf, parkPer, supervTable, designTable, transCut, sum, SALE_IN, LIM } from './engine.js';
 import { HT, OWN, kindOf } from './kinds.js';
@@ -42,7 +43,7 @@ export async function build(s) {
   r++; grp('용도별'); us.forEach(u => {
     const n = U[u];
     if (!s.fl) inp(`${n} 비율`, `w${u}`, s.w[u], '%');
-    inp(`${n} 방식`, `sm${u}`, s.sm[u], '', pub ? '공공시설은 0' : sh && !u ? '공급 방식은 아래 비율로 나눕니다' : '분양 1, 임대 0'); inp(`${n} 전용률`, `eff${u}`, v(`eff.${u}`), '%'); if (!pub) { inp(`${n} 분양가`, `sp${u}`, v(`sp.${u}`), '만원/㎡', '전용면적 기준'); inp(`${n} 월 임대료`, `rp${u}`, v(`rp.${u}`), '만원/㎡', '전용면적 기준'); } inp(`${n} 공사비`, `cu${u}`, v(`cu.${u}`), '만원/㎡');
+    inp(`${n} 방식`, `sm${u}`, s.sm[u], '', pub ? '공공시설은 0' : sh && !u ? '공급 방식은 아래 비율로 나눕니다' : '분양 1, 임대 0'); inp(`${n} 전용률`, `eff${u}`, v(`eff.${u}`), '%'); if (!pub) { inp(`${n} 분양가`, `sp${u}`, v(`sp.${u}`), '만원/㎡', '전용면적 기준'); inp(`${n} 월 임대료`, `rp${u}`, v(`rp.${u}`), '만원/㎡', '전용면적 기준'); } inp(`${n} 공사비`, `cu${u}`, v(`cu.${u}`), '만원/㎡', csNote(s, [u]) || '');
     inp(`${n} 하루 오수량`, `sew${u}`, v(`chg.sew.${u}`), 'L/㎡'); if (u) inp(`${n} 주차 기준`, `park${u}`, v(`park.${u}`), '㎡/대');
   });
   if (!pub) { inp('주거 1세대 전용면적', 'unit', v('unit'), '㎡'); inp('주거 주차 기준', 'parkH', parkPer(s), '대/세대', '1세대 전용면적에 맞는 값'); inp('주거 1대당 전용면적 합계', 'hm2', v('park.hm2'), '㎡'); }

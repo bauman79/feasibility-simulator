@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { f, eok, floorNm } from './fmt.js';
 import { NumIn, Field, Chips } from './ui.jsx';
 import { UD_STEPS, udQs } from './udQuestions.jsx';
+import { Basis } from './Basis.jsx';
 import { isUd } from './ud.js';
 
 export const stepNames = s => (isUd(s) ? UD_STEPS : ['유형', '대지', '규모', '공사비', modeOf(s) === 'pub' ? '운영' : '수입', '자금', '결과']);
@@ -96,8 +97,8 @@ const ALL = [
   { s: 2, k: '주차·지하', h: '주차는 얼마나 넉넉하게 둘까요?', p: '용도별 법정 대수로 지하 면적을 정합니다. 지하는 공사비에 크게 영향을 줍니다.', hot: 'ug',
     b: ({ s, c, up, put, end }) => <><Chips list={[[100, '법정만큼'], [120, '20% 여유'], [150, '50% 여유']]} cur={s.ov.cars == null ? val(s, 'pk') : null} on={v => up(x => { x.ov.pk = v; delete x.ov.cars; })} /><div className="two"><Field {...{ s, put, end }} k="cars" base={Math.ceil(sum(c.legalU) * val(s, 'pk') / 100 - 1e-9)} l="주차 대수" u="대" sm hint="자동" /><Field {...{ s, put, end }} k="car" l="1대당 지하면적" u="㎡" sm /></div></>,
     a: ({ c }) => (c.cars < c.legal ? { bad: `법정 ${f(c.legal)}대보다 적습니다.` } : <>법정 {f(c.legal)}대, 계획 <B>{f(c.cars)}대</B>이고 지하 주차 면적은 {f(c.ug)}㎡입니다.</>), l: ({ c }) => f(c.cars) + '대' },
-  { s: 3, k: '공사비', h: '공사비는 어느 수준인가요?', p: '수준을 고르면 용도별 단가가 한꺼번에 바뀝니다. 견적이 있으면 직접 고치세요.', hot: 'con',
-    b: ({ s, c, up, put, end }) => <><Chips list={LV} cur={LV.find(([v]) => used(c).every(u => val(s, 'cu.' + u) === Math.round(stdOf(s, 'cu.' + u) * v)))?.[0]} on={v => up(x => { for (const k of ['cu.0', 'cu.1', 'cu.2', 'cu.3', 'cu.4', 'cb']) if (v === 1) delete x.ov[k]; else x.ov[k] = Math.round(stdOf(x, k) * v); })} />
+  { s: 3, k: '공사비', h: '공사비는 어느 수준인가요?', p: '단가 기준과 수준을 고르면 용도별 단가가 한꺼번에 바뀝니다. 견적이 있으면 직접 고치세요.', hot: 'con',
+    b: ({ s, c, up, put, end }) => <><Basis {...{ s, up }} us={used(c)} /><div className="lb">수준</div><Chips list={LV} cur={LV.find(([v]) => used(c).every(u => val(s, 'cu.' + u) === (v === 1 ? stdOf(s, 'cu.' + u) : Math.round(stdOf(s, 'cu.' + u) * v))))?.[0]} on={v => up(x => { for (const k of ['cu.0', 'cu.1', 'cu.2', 'cu.3', 'cu.4', 'cb']) if (v === 1) delete x.ov[k]; else x.ov[k] = Math.round(stdOf(x, k) * v); })} />
       <div className="two">{used(c).map(u => <Field key={u} {...{ s, put, end }} k={'cu.' + u} l={U[u]} u="만원/㎡" sm />)}<Field {...{ s, put, end }} k="cb" l="지하" u="만원/㎡" sm /></div>
       <details><summary>설계비 {eok(c.design)}, 감리비 {eok(c.superv)} 자동 계산</summary><p>{modeOf(s) === 'dev' ? '건축사 대가기준의 제2종 요율을 공사비에 맞춰 적용합니다. 상주감리 대상이면 감리 요율을 높이세요.' : '설계비는 건축사 대가기준, 감리비는 전면 책임감리 요율을 시설과 공사비에 맞춰 적용합니다. 200억원이 안 되는 공사는 책임감리가 의무가 아니니 감리 방식에 맞춰 낮추세요.'}</p><div className="lb">설계도서 등급</div><Chips list={[[0, '기본'], [1, '중급'], [2, '상급']]} cur={val(s, 'grade')} on={v => up(x => { x.ov.grade = v; delete x.ov.designR; })} />
         <div className="two"><Field {...{ s, put, end }} k="designR" base={calc({ ...s, ov: { ...s.ov, designR: undefined } }).designR} l="설계비" u="%" sm hint="자동" /><Field {...{ s, put, end }} k="supervR" base={calc({ ...s, ov: { ...s.ov, supervR: undefined } }).supervR} l="감리비" u="%" sm hint="자동" /><Field {...{ s, put, end }} k="cont" l="예비비" u="%" sm /><Field {...{ s, put, end }} k="pm" l="사업관리·부대비" u="%" sm /></div></details></>,

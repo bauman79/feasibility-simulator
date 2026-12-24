@@ -73,3 +73,5 @@ header .ic{display:block;width:24px;height:24px;max-width:none}
 #log span{overflow-wrap:anywhere}
 @media(max-width:480px){.lu{grid-template-columns:minmax(0,1fr) 6em 4.2em 2em;gap:0 8px}.lu .box input,.ty .box input{font-size:16px}.ty{grid-template-columns:4em 3.6em minmax(4.6em,1fr) 3.6em 2em;gap:0 7px}.lu .lk,.ty .lk{font-size:13px}}
 @media(max-width:700px){.pic{display:flex;flex-direction:column}.pic .sd{order:-1;margin-bottom:22px}.pic .sd>:first-child{margin-top:0}}
+.bs{margin-bottom:22px}.px{width:100%;margin:-6px 0 8px}.px th:first-child{text-align:left}.px th:not(:first-child),.px td{text-align:right}.px .cur{background:var(--hot);color:#111;font-weight:700}
+.note.bs{margin:0 0 22px}

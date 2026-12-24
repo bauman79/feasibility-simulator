@@ -4,6 +4,7 @@ import { useId } from 'react';
 import { U, val, stdOf } from './engine.js';
 import { ZONES } from './model.js';
 import { modeOf } from './kinds.js';
+import { Basis } from './Basis.jsx';
 import { LOT, HOW, METRO, WAY, isRep, heldOf, howNm, howsOf, newLot, lotNm, lotFar, lotBcr, luSum, udLegal, lotLegal, balance, fitPark, parkRule } from './ud.js';
 import { f, eok } from './fmt.js';
 import { NumIn, Field, Chips } from './ui.jsx';
@@ -148,7 +149,7 @@ export function RepTable({ s, c }) {
 }
 const conQ = {
   id: 'con', s: 4, k: '건축공사비', h: '직접 짓는 건물의 공사비는요?', p: '직접 개발하는 용지에 함께 쓰는 단가입니다.', hot: 'con',
-  b: ({ s, c, up, put, end }) => { const us = [0, 1, 2, 3, 4].filter(u => c.lots.some(x => x.b && x.g[u] > 0)); return <><Chips list={LV} cur={LV.find(([v]) => us.every(u => val(s, 'cu.' + u) === Math.round(stdOf(s, 'cu.' + u) * v)))?.[0]} on={v => up(x => { for (const k of ['cu.0', 'cu.1', 'cu.2', 'cu.3', 'cu.4', 'cb']) if (v === 1) delete x.ov[k]; else x.ov[k] = Math.round(stdOf(x, k) * v); })} />
+  b: ({ s, c, up, put, end }) => { const us = [0, 1, 2, 3, 4].filter(u => c.lots.some(x => x.b && x.g[u] > 0)); return <><Basis {...{ s, up, us }} /><div className="lb">수준</div><Chips list={LV} cur={LV.find(([v]) => us.every(u => val(s, 'cu.' + u) === (v === 1 ? stdOf(s, 'cu.' + u) : Math.round(stdOf(s, 'cu.' + u) * v))))?.[0]} on={v => up(x => { for (const k of ['cu.0', 'cu.1', 'cu.2', 'cu.3', 'cu.4', 'cb']) if (v === 1) delete x.ov[k]; else x.ov[k] = Math.round(stdOf(x, k) * v); })} />
     <div className="two">{us.map(u => <Field key={u} {...{ s, put, end }} k={'cu.' + u} l={U[u]} u="만원/㎡" sm />)}<Field {...{ s, put, end }} k="cb" l="지하" u="만원/㎡" sm /><Field {...{ s, put, end }} k="pm" l="사업관리·부대비" u="%" sm /></div></>; },
   a: ({ c }) => <>공사비 {eok(c.con)}, 설계·감리와 부담금까지 건축비는 <B>{eok(c.cost2)}</B>입니다.</>, l: ({ c }) => eok(c.con),
 };

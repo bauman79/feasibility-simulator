@@ -1,0 +1,16 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { calc, val } from './engine.js';
+import { example, blank, clean, copy, setKind, DEF } from './model.js';
+import { FAC } from './kinds.js';
+import { PXI } from './prices.js';
+import { csNote, pairOf } from './price.js';
+import { build } from './exportXlsx.js';
+const near = (a, b, e = 0.06) => assert.ok(Math.abs(a - b) <= e, `${a} ≠ ${b}`);
+test('단가 자료: 값이 말이 되고 서울시 값은 지수로 환산한 값이다', () => { const x = DEF.px; for (const v of [...Object.values(x.pps), ...Object.values(x.seoul)]) assert.ok(v > 100 && v < 2000); for (const [k, v] of Object.entries(PXI.raw)) near(x.seoul[k], v * PXI.idx[1] / PXI.idx[0]); for (const n of Object.values(PXI.n)) assert.ok(n >= 5); });
+test('공공건축은 두 자료의 평균에서 시작하고 지하에도 같은 단가를 쓴다', () => { for (const k of FAC) { const s = example({}, k), p = pairOf(s, 4); assert.equal(s.cs, 'avg'); near(p.avg, (p.pps + p.seoul) / 2); assert.equal(val(s, 'cu.4'), p.avg); assert.equal(val(s, 'cb'), p.avg); s.cs = 'pps'; assert.equal(val(s, 'cu.4'), p.pps); s.cs = 'own'; assert.equal(val(s, 'cu.4'), DEF.fac[k].cu[4]); assert.equal(val(s, 'cb'), DEF.cb); } });
+test('민간은 업무와 공공시설만 바뀌고 주거·상가·지하는 그대로다', () => { for (const k of ['mix', 'dist', 'distG']) { const s = example({}, k), a = ['cu.0', 'cu.1', 'cu.3', 'cb'].map(q => val(s, q)); assert.equal(s.cs, 'own'); s.cs = 'seoul'; assert.deepEqual(['cu.0', 'cu.1', 'cu.3', 'cb'].map(q => val(s, q)), a); assert.equal(val(s, 'cu.2'), DEF.px.seoul.gov); assert.equal(val(s, 'cu.4'), DEF.px.seoul.gov); assert.ok(calc(s).con > 0); } });
+test('직접 넣은 단가가 먼저이고, SH는 바뀌지 않는다', () => { const s = example({}, 'museum'); s.ov['cu.4'] = 600; assert.equal(val(s, 'cu.4'), 600); const h = example({}, 'sh'), v = val(h, 'cu.0'); h.cs = 'pps'; assert.equal(val(h, 'cu.0'), v); assert.equal(csNote(h, [0, 1]), null); });
+test('전에 저장한 프로젝트는 단가가 바뀌지 않는다', () => { const s = copy(example({}, 'museum')); delete s.cs; delete s.std.px; const y = clean(s); assert.equal(y.cs, 'own'); assert.equal(val(y, 'cu.4'), 466.4); const z = copy(example({}, 'gym')); z.std.px.pps.gym = 400; z.cs = 'pps'; assert.equal(val(clean(z), 'cu.4'), 400); });
+test('유형을 바꾸면 그 유형의 단가 기준으로 시작한다', () => { const s = blank(); setKind(s, 'library'); assert.equal(s.cs, 'avg'); setKind(s, 'apt'); assert.equal(s.cs, 'own'); });
+test('출처 문구와 엑셀', async () => { for (const k of [...FAC, 'off', 'dist']) for (const cs of ['pps', 'seoul', 'avg']) { const s = example({}, k); s.cs = cs; const t = csNote(s, [2, 4]); assert.ok(t && !/undefined|NaN|니다/.test(t), t); assert.ok((await build(s)).byteLength > 5000); } });
