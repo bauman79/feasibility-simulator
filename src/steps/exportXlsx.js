@@ -2,7 +2,7 @@ import { ciNote } from './levy.js';
 import { csNote } from './price.js';
 import ExcelJS from 'exceljs';
 import { U, calc, val, zoneOf, farOf, parkPer, supervTable, designTable, vatOf, auxTable, intTable, civTable, demOf, transCut, sum, SALE_IN, LIM } from './engine.js';
-import { HT, OWN, CIV, CLS, GRADE, civOf, clsOf, gradeOf, isGen, kindOf } from './kinds.js';
+import { HT, OWN, CIV, CLS, GRADE, civOf, clsOf, gradeOf, supOf, kindOf } from './kinds.js';
 import { floorNm } from './fmt.js';
 import { isUd } from './ud.js';
 import { buildUd } from './exportUd.js';
@@ -50,6 +50,7 @@ export async function build(s) {
   if (!pub) { inp('주거 1세대 전용면적', 'unit', v('unit'), '㎡'); inp('주거 주차 기준', 'parkH', parkPer(s), '대/세대', '1세대 전용면적에 맞는 값'); inp('주거 1대당 전용면적 합계', 'hm2', v('park.hm2'), '㎡'); }
   if (sh) { r++; grp('공급 방식'); HT.forEach((n, i) => inp(n, `ht${i}`, s.ht[i], '%')); HT.forEach((n, i) => inp(`${n} 적용 비율`, `hs${i}`, F(`IF({ht0}+{ht1}+{ht2}+{ht3}>0,{ht${i}}/({ht0}+{ht1}+{ht2}+{ht3}),${i ? 0 : 1})`, c.hs[i]))); }
   r++; grp('공사비'); [['지하 공사비', 'cb', '만원/㎡'], ['법정 대비 계획 대수', 'pk', '%'], ['1대당 지하면적', 'car', '㎡'], ['예비비', 'cont', '%'], ...(c.parts ? [['조사설계비', 'svy', '공사비 %'], ['설계공모 보상', 'cmp', '설계비 %'], ['설계공모 보상 한도', 'cmpMax', '만원'], ['설계의도 구현 대상 설계비', 'intMin', '만원']] : [['사업관리·부대비', 'pm', '%']]), ...(pub ? [['철거할 연면적', 'dem', '㎡']] : []), ...(sh ? [['일반관리비', 'mg', '%'], ['판매비', 'ms', '%'], ['직접인건비', 'ml', '%']] : [])].forEach(([n, k, u]) => inp(n, k, v(k), u));
+  if (pub && !supOf(s) && s.ov.supervR == null) inp('일반감리로 보는 공사비 상한', 'genMax', v('genMax'), '억원', '부가세 뺀 공사비가 이보다 적으면 일반감리');
   if (c.civ) inp('건설공사비', 'civE', v('civA'), '억원', `${CIV[civOf(s)]}. 설계는 건설부문 요율`); if (c.exh) inp('전시공사비', 'exhE', v('exhA'), '억원', '전시 설계 포함. 설계비 계산에서 뺌');
   if (pub) { const d = demOf(s), n = `서울시 가이드라인 ${d.nm}`; inp('철거비 단가', 'demC', d.c, '만원/㎡', n); inp('철거설계비 단가', 'demD', d.d, '만원/㎡', n); inp('철거비 물가 보정률', 'demJ', d.adj, '%', '서울시 공사비 단가와 같은 보정률'); }
   const list = a => a.forEach(([n, k, u]) => inp(n, k, v(k), u));
@@ -66,10 +67,12 @@ export async function build(s) {
   r++; grp('부담금'); [['하수도 단가', 'sewer', '원/㎥'], ['상수도 단가', 'water', '원/㎡'], ['광역교통 표준건축비', 'stdHouse', '원/㎡'], ['광역교통 부과율', 'transR', '%'], ['광역교통 경감', 'transCut', '%'], ['학교용지 요율', 'schoolR', '%'], ['과밀·미술작품 표준건축비', 'stdCrowd', '원/㎡'], ['과밀 업무·복합 기준면적', 'crowdMinO', '㎡'], ['과밀 판매 기준면적', 'crowdMinS', '㎡'], ['과밀 기초공제', 'crowdFree', '㎡'], ['과밀 기준면적까지', 'crowdLo', '%'], ['과밀 기준면적 초과', 'crowdR', '%'], ['미술작품 공동주택', 'artH', '%'], ['미술작품 비주거 2만㎡까지', 'artN', '%'], ['미술작품 비주거 초과', 'artN2', '%'], ['미술작품 국가·지자체', 'artP', '%'], ['지역난방', 'heat', '원/㎡'], ['도시가스', 'gas', '원/㎡']].forEach(([n, k, u]) => inp(n, 'chg.' + k, k === 'transCut' ? transCut(s) : v('chg.' + k), u, ciNote(s, 'chg.' + k) || ''));
   // 요율표
   ['공사비(억원)', '설계(%)', '공사비(억원)', '감리(%)'].forEach((t, i) => { const e = put(S1, 'FGHI'[i] + 4, t, { b: 1, al: 'center' }); e.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFEFEB' } }; });
-  const dt = designTable(s), st = supervTable(s), t0 = 5;
+  // 감리 방식이 자동이면 두 요율표를 모두 넣어 엑셀에서도 공사비에 따라 바뀌게 한다
+  const auto = pub && !supOf(s) && s.ov.supervR == null, dt = designTable(s), st = supervTable(s, !auto && c.gen), sn = auto ? supervTable(s, true) : [], t0 = 5;
   dt.forEach((x, i) => { put(S1, `F${t0 + i}`, x[0], { fmt: '#,##0.#', in: 1 }); put(S1, `G${t0 + i}`, x[1 + v('grade')], { fmt: '0.00', in: 1 }); });
   st.forEach((x, i) => { put(S1, `H${t0 + i}`, x[0], { fmt: '#,##0.#', in: 1 }); put(S1, `I${t0 + i}`, x[1], { fmt: '0.00', in: 1 }); });
-  put(S1, `F${t0 + dt.length}`, `${CLS[clsOf(s)]}, 설계도서 ${['기본', '중급', '상급'][v('grade')]}`, { line: false }); put(S1, `H${t0 + st.length}`, dev ? '비상주 감리' : pub && isGen(s) ? `일반감리 ${CLS[clsOf(s)]}` : `전면 책임감리(${GRADE[gradeOf(s)]})`, { line: false });
+  put(S1, `F${t0 + dt.length}`, `${CLS[clsOf(s)]}, 설계도서 ${['기본', '중급', '상급'][v('grade')]}`, { line: false }); put(S1, `H${t0 + st.length}`, dev ? '비상주 감리' : !auto && c.gen ? `일반감리 ${CLS[clsOf(s)]}` : `전면 책임감리(${GRADE[gradeOf(s)]})`, { line: false });
+  if (auto) { ['공사비(억원)', '일반감리(%)'].forEach((t, i) => { const e = put(S1, 'PQ'[i] + 4, t, { b: 1, al: 'center' }); e.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFEFEB' } }; S1.getColumn('PQ'[i]).width = 15; }); sn.forEach((x, i) => { put(S1, `P${t0 + i}`, x[0], { fmt: '#,##0.#', in: 1 }); put(S1, `Q${t0 + i}`, x[1], { fmt: '0.00', in: 1 }); }); put(S1, `P${t0 + sn.length}`, `일반감리 ${CLS[clsOf(s)]}`, { line: false }); }
   if (c.civ) { ['공사비(억원)', '건설 설계(%)'].forEach((t, i) => { const e = put(S1, 'NO'[i] + 4, t, { b: 1, al: 'center' }); e.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFEFEB' } }; S1.getColumn('NO'[i]).width = 15; }); civTable(s).forEach((x, i) => { put(S1, `N${t0 + i}`, x[0], { fmt: '#,##0.#', in: 1 }); put(S1, `O${t0 + i}`, x[1], { fmt: '0.00', in: 1 }); }); put(S1, `N${t0 + civTable(s).length}`, `${CIV[civOf(s)]}, 기본조사설계 + 실시설계`, { line: false }); }
   if (c.parts) {
     ['공사비(억원)', '시설부대비(%)', '공사비(억원)', '설계의도 구현(%)'].forEach((t, i) => { const e = put(S1, 'JKLM'[i] + 4, t, { b: 1, al: 'center' }); e.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFEFEB' } }; S1.getColumn('JKLM'[i]).width = 15; });
@@ -117,7 +120,7 @@ export async function build(s) {
   cost('토지비', 'land', F('{area}*{landP}', c.land), '대지면적 × 단가'); cost('토지 취득세', 'taxL', F('{land}*{tax.land}/100', c.tax), '토지비 × 세율');
   cost('지상 공사비', 'conA', F(us.map(u => `{gfa${u}}*{cu${u}}`).join('+'), c.bld - c.conB), '용도별 연면적 × 단가'); cost('지하 공사비', 'conB', F('({ug}+{bs})*{cb}', c.conB), '지하 면적 × 단가');
   if (c.civ) cost('건설공사비', 'civ', F('{civE}*10000', c.civ), '직접 입력'); if (c.exh) cost('전시공사비', 'exh', F('{exhE}*10000', c.exh), '직접 입력(전시 설계 포함)');
-  cost(c.civ ? '건축 설계비' : '설계비', 'designB', F(`{${BL}}*{designR}/100`, c.designB), dev || sh ? '공사비 × 대가요율(직선보간)' : '공사비 × 대가요율(부가세 뺀 공사비 구간, 직선보간)', ['designR', s.ov.designR ?? F(fee('F', 'G', dt.length, BL), c.designR)]); if (c.civ) cost('건설공사 설계비', 'designC', F('{civ}*{civR}/100', c.designC), '건설공사비 × 요율(부가세 뺀 공사비 구간, 직선보간)', ['civR', F(fee('N', 'O', civTable(s).length, 'civ'), c.civR)]); cost('감리비', 'superv', F('{con}*{supervR}/100', c.superv), dev || sh ? '공사비 × 대가요율(직선보간)' : '공사비 × 대가요율(부가세 뺀 공사비 구간, 직선보간)', ['supervR', s.ov.supervR ?? F(fee('H', 'I', st.length), c.supervR)]);
+  cost(c.civ ? '건축 설계비' : '설계비', 'designB', F(`{${BL}}*{designR}/100`, c.designB), dev || sh ? '공사비 × 대가요율(직선보간)' : '공사비 × 대가요율(부가세 뺀 공사비 구간, 직선보간)', ['designR', s.ov.designR ?? F(fee('F', 'G', dt.length, BL), c.designR)]); if (c.civ) cost('건설공사 설계비', 'designC', F('{civ}*{civR}/100', c.designC), '건설공사비 × 요율(부가세 뺀 공사비 구간, 직선보간)', ['civR', F(fee('N', 'O', civTable(s).length, 'civ'), c.civR)]); cost('감리비', 'superv', F('{con}*{supervR}/100', c.superv), dev || sh ? '공사비 × 대가요율(직선보간)' : '공사비 × 대가요율(부가세 뺀 공사비 구간, 직선보간)', ['supervR', s.ov.supervR ?? F(auto ? `IF({con}/11000<{genMax},${fee('P', 'Q', sn.length)},${fee('H', 'I', st.length)})` : fee('H', 'I', st.length), c.supervR)]);
   if (sh) cost('일반관리·판매·인건비', 'mgmt', F('({land}+{con}+{DSG}+{superv})*({mg}+{ms}+{ml})/100', c.mgmt), '토지, 공사, 설계, 감리의 합계 × 비율'); cost('예비비', 'contA', F(dev ? '{con}*{cont}/100' : `({land}+{con}+{DSG}+{superv}+{pmA}+{mgmt}${pub ? '+{demoA}' : ''})*{cont}/100`, c.cont), dev ? '공사비 × 비율' : '위 비용의 합계 × 비율'); 
   if (c.parts) {
     const [a1, a2, a3, a4] = c.parts.map(x => x[2]), T = '공사비 × 요율(부가세 뺀 공사비 구간, 직선보간)';

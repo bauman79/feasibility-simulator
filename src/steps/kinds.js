@@ -25,7 +25,8 @@ for (const k of ['museum', 'exhibit', 'gym', 'culture']) KIND[k].hardS = 1;
 export const clsAuto = s => (kindOf(s).hard ? 3 : 2);
 export const clsOf = s => ([1, 2, 3].includes(s.ov?.cls) ? s.ov.cls : clsAuto(s));
 export const gradeOf = s => (clsOf(s) === clsAuto(s) ? (kindOf(s).hardS ? 3 : 2) : clsOf(s));
-export const isGen = s => s.ov?.sup === 1;
+// 감리 방식: 0 자동(공사비 기준), 1 일반감리, 2 전면 책임감리
+export const supOf = s => ([1, 2].includes(s.ov?.sup) ? s.ov.sup : 0), SUP = ['자동', '일반감리', '전면 책임감리'];
 export const CLS = ['', '제1종', '제2종', '제3종'], GRADE = ['', '단순', '보통', '복잡'], CIV = ['도로', '철도', '항만', '상수도', '하천'];
 export const civOf = s => Math.min(4, Math.max(0, Math.round(s.ov?.civF ?? 0)));
 export const kindOf = s => KIND[s.kind] || KIND.mix;

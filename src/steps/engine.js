@@ -1,5 +1,5 @@
 // 단계별 화면의 계산. 화면과 무관한 순수 함수만 둔다. 금액 단위는 만원, 면적은 ㎡, 기간은 분기.
-import { modeOf, clsOf, gradeOf, isGen, civOf } from './kinds.js';
+import { modeOf, clsOf, gradeOf, supOf, civOf } from './kinds.js';
 import { udCalc } from './ud.js';
 import { csPrice } from './price.js';
 import { linked } from './levy.js';
@@ -12,7 +12,8 @@ export const stdOf = (s, k) => { const m = modeOf(s); return linked(s, k, csPric
 export const val = (s, k) => s.ov[k] ?? stdOf(s, k);
 export const zoneOf = s => s.std.zones[s.zone];
 export const farOf = s => s.far ?? (modeOf(s) === 'pub' ? Math.min(stdOf(s, 'far'), zoneOf(s).far) : zoneOf(s).far);
-export const supervTable = s => (modeOf(s) === 'dev' ? s.std.superv : isGen(s) && modeOf(s) === 'pub' ? s.std.supervN.map(r => [r[0], r[clsOf(s)]]) : s.std.supervG.map(r => [r[0], r[[0, 3, 1, 2][gradeOf(s)]]]));
+// gen: 일반감리 여부. 공공건축에서 자동이면 calc가 공사비로 정한다
+export const supervTable = (s, gen = supOf(s) === 1) => (modeOf(s) === 'dev' ? s.std.superv : gen && modeOf(s) === 'pub' ? s.std.supervN.map(r => [r[0], r[clsOf(s)]]) : s.std.supervG.map(r => [r[0], r[[0, 3, 1, 2][gradeOf(s)]]]));
 export const designTable = s => s.std[['', 'design1', 'design', 'design3'][clsOf(s)]];
 // 건설공사 설계 요율: 기본조사설계 + 실시설계. 하천의 기본조사설계는 도로를 따른다
 export const civTable = s => { const i = civOf(s); return s.std.civT.map(r => [r[0], r[1 + (i < 4 ? i : 0)] + r[5 + i]]); };
@@ -99,7 +100,9 @@ export function calc(s, m = {}) {
   // 공공건축에 함께 넣는 건설(토목)공사와 전시공사. 전시는 설계비가 들어 있는 금액이라 설계비를 셈할 때 뺀다
   const civ = pub ? v('civA') * 1e4 * K : 0, exh = pub ? v('exhA') * 1e4 * K : 0, con = bld + civ + exh;
   // 공공건축 단가에는 부가가치세가 들어 있으니 요율은 뺀 금액의 구간에서 찾는다. 요율을 곱한 대가에는 부가가치세가 다시 들어간다
-  const net = con / vatOf(s), netB = bld / vatOf(s), designR = s.ov.designR ?? feeRate(designTable(s).map(r => [r[0], r[1 + v('grade')]]), netB), supervR = s.ov.supervR ?? feeRate(supervTable(s), net);
+  // 민감도로 공사비를 바꿀 때(K)는 감리 방식을 그대로 둔다
+  const gen = pub && (supOf(s) === 1 || (!supOf(s) && (K ? con / K : 0) / vatOf(s) < v('genMax') * 1e4 - 1e-3));
+  const net = con / vatOf(s), netB = bld / vatOf(s), designR = s.ov.designR ?? feeRate(designTable(s).map(r => [r[0], r[1 + v('grade')]]), netB), supervR = s.ov.supervR ?? feeRate(supervTable(s, gen), net);
   const designB = bld * designR / 100, civR = civ ? feeRate(civTable(s), civ / vatOf(s)) : 0, designC = civ * civR / 100, design = designB + designC, superv = con * supervR / 100, split = pub && s.ov.pm == null, mgmt = sh ? (land + con + design + superv) * (v('mg') + v('ms') + v('ml')) / 100 : 0;
   // 공공건축은 부대비를 항목별로 셈한다. 전에 비율을 직접 넣은 프로젝트(ov.pm)는 그 비율을 그대로 쓴다
   const auxR = split ? s.ov.auxR ?? feeRate(auxTable(s), net) : 0, intR = split ? s.ov.intR ?? (designB / 1.1 >= v('intMin') ? feeRate(intTable(s), netB) : 0) : 0;
@@ -111,7 +114,7 @@ export function calc(s, m = {}) {
   const saleUnits = units ? Math.round(units * hs[0]) : 0, revFull = by(r => (s.sm[r.u] && !pub ? r.ex * r.price * P * (r.u ? 1 : hs[0]) : 0)), saleU = revFull.map(x => x * sr), sale = sum(saleU), sell = sale * v('sell') / 100;
   const sewage = sum(allU.map((x, u) => x * v(`chg.sew.${u}`))) / 1000;
   const off = allU[1] + allU[2], main = off > Math.max(allU[0], allU[3], allU[4]), crowd = { A: main ? tot : 0, P: ug, M: allU[1] > allU[2] ? v('chg.crowdMinS') : v('chg.crowdMinO') };
-  const c = { rows, gfaU, bsU, allU, exU, gfa, bs, far, units, legalU, legal, cars, ug, tot, land, tax, conU, conB, bld, civ, exh, mix, con, civR, designB, designC, designR, supervR, design, superv, cont, pm, parts, auxR, intR, demo, mgmt, hs, saleUnits, md, revFull, saleU, sale, sell, sewage, crowd };
+  const c = { rows, gfaU, bsU, allU, exU, gfa, bs, far, units, legalU, legal, cars, ug, tot, land, tax, conU, conB, bld, civ, exh, mix, gen, con, civR, designB, designC, designR, supervR, design, superv, cont, pm, parts, auxR, intR, demo, mgmt, hs, saleUnits, md, revFull, saleU, sale, sell, sewage, crowd };
   c.charges = CHARGES.map(d => {
     const [st, why] = d.st(c, s), o = s.ch[d.id] || {}, on = o.on ?? st === 'must', auto = Math.max(0, d.amt(c, s)) || 0;
     return { ...d, st, why, on, auto, val: on ? o.amt ?? auto : 0, edited: o.amt != null };

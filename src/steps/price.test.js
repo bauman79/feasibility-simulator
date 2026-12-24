@@ -69,3 +69,12 @@ test('건설공사와 전시공사: 설계는 나눠 셈하고 감리와 부대�
   s.ov.civA = s.ov.exhA = 0; assert.equal(calc(s).cost, a.cost);
   const old = copy(s); delete old.std.civT; delete old.std.design1; delete old.std.supervN; old.std.supervG = old.std.supervG.map(r => r.slice(0, 3)); assert.deepEqual(clean(old).std, s.std);
 });
+test('감리 방식 자동: 부가세를 뺀 공사비가 50억원보다 적으면 일반감리다', async () => {
+  const s = blank(); setKind(s, 'etc'); Object.assign(s, { area: 1000, cs: 'own' }); s.fl = [{ f: 1, u: 4, g: 1000 }]; s.ov.cars = 0;
+  s.ov['cu.4'] = 550; let c = calc(s); assert.equal(c.gen, false); near(c.supervR, 13.1, 1e-9);
+  s.ov['cu.4'] = 549; c = calc(s); assert.equal(c.gen, true); near(c.supervR, 1.07, 0.001); assert.equal(calc(s, { con: 1.1 }).gen, true); assert.ok((await build(s)).byteLength > 5000);
+  s.ov.exhA = 1; assert.equal(calc(s).gen, false); s.ov.exhA = 0;
+  s.ov.sup = 2; near(calc(s).supervR, 13.1, 1e-9); s.ov.sup = 1; s.ov['cu.4'] = 900; assert.equal(calc(s).gen, true); delete s.ov.sup; assert.equal(calc(s).gen, false);
+  s.std.pub.genMax = 100; assert.equal(calc(s).gen, true); s.ov.supervR = 5; assert.equal(calc(s).supervR, 5);
+  const old = copy(s); delete old.std.pub.genMax; assert.equal(clean(old).std.pub.genMax, 50); for (const k of ['mix', 'sh']) assert.equal(calc(example({}, k)).gen, false);
+});

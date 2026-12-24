@@ -7,7 +7,7 @@ import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { vatOf, demOf, U, calc, val, stdOf, zoneOf, sum, yearly, solve, verdict, noIrr } from './engine.js';
 import { DEF, GROUPS, ST, CHECKED, groupsFor, getAt } from './model.js';
-import { HT, OWN, CIV, CLS, civOf, kindOf, modeOf } from './kinds.js';
+import { HT, OWN, CIV, CLS, SUP, civOf, kindOf, modeOf } from './kinds.js';
 import { NOIS, CAPS, DRS, solveProp, kpis, sens, limits, grid, isOver } from './tables.js';
 import { f, eok, pct, floorNm } from './fmt.js';
 import { HOW, METRO, WAY, heldOf, howNm, lotNm, lotLegal, udLegal } from './ud.js';
@@ -229,7 +229,7 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
     ...U.map((n, u) => c.gfaU[u] > 0 && [`지상 공사비(${n})`, `${f(c.gfaU[u])}㎡ × ${f(v('cu.' + u), 1)}만원/㎡`, mil(c.conU[u]), per(c.conU[u])]),
     c.conB > 0 && ['지하 공사비', `${f(c.ug + c.bs)}㎡ × ${f(v('cb'), 1)}만원/㎡`, mil(c.conB), per(c.conB)],
     c.civ > 0 && [`건설공사비(${CIV[civOf(s)]})`, '직접 입력', mil(c.civ), per(c.civ)], c.exh > 0 && ['전시공사비', '직접 입력(전시 설계 포함)', mil(c.exh), per(c.exh)],
-    [c.civ > 0 ? '건축 설계비' : '설계비', at(c.mix ? '건축공사비' : '공사비', c.designR), mil(c.designB), per(c.designB)], c.civ > 0 && ['건설공사 설계비', at('건설공사비', c.civR), mil(c.designC), per(c.designC)], ['감리비', at('공사비', c.supervR), mil(c.superv), per(c.superv)],
+    [c.civ > 0 ? '건축 설계비' : '설계비', at(c.mix ? '건축공사비' : '공사비', c.designR), mil(c.designB), per(c.designB)], c.civ > 0 && ['건설공사 설계비', at('건설공사비', c.civR), mil(c.designC), per(c.designC)], ['감리비', at('공사비', c.supervR) + (pub ? (c.gen ? ' (일반감리)' : ' (전면 책임감리)') : ''), mil(c.superv), per(c.superv)],
     ['예비비', at(dev ? '공사비' : '사업비', v('cont')), mil(c.cont), per(c.cont)], ...(c.parts ? c.parts.filter(x => x[2] > 0).map(([n, k, x, b, r]) => [n, at(b, r) + (k === 'cmp' && x < c.designB * r / 100 - 0.01 ? `, 한도 ${eok(v('cmpMax'))}원` : ''), mil(x), per(x)]) : [['사업관리·부대비', at('공사비', v('pm')), mil(c.pm), per(c.pm)]]),
     c.demo > 0 && ['철거비', `${f(v('dem'))}㎡ × ${f(demOf(s).u, 2)}만원/㎡`, mil(c.demo), per(c.demo)],
     c.mgmt > 0 && ['일반관리·판매·인건비', `토지·공사·설계·감리 × ${f(v('mg') + v('ms') + v('ml'), 2)}%`, mil(c.mgmt), per(c.mgmt)],
@@ -308,7 +308,7 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
   // ── 적용 기준 ──
   h1('적용 기준과 확인할 사항');
   const ZS = [s.zone, ...(ud ? c.lots.map(x => x.l.zone) : [])], inZ = q => ZS.some(z => q.startsWith(`zones.${z}.`));
-  const G = groupsFor(s), used = G.filter(g => !(g.t.startsWith('용적률') && !g.items.some(i => inZ(i[0]))) && !(g.t.startsWith('공사비 단가:') && !(csOf(s) !== 'own' && (csOf(s) === 'avg' || g.t.endsWith(CS[csOf(s)])))) && !(g.t === '부담금 물가 연동' && ciOf(s) === 'own') && !(g.t.endsWith('(앱의 처음 값)') && csOf(s) !== 'own')), diff = g => g.table ? JSON.stringify(s.std[g.table]) !== JSON.stringify(DEF[g.table]) : g.items.some(([q]) => (!q.startsWith('zones.') || inZ(q)) && !(q.startsWith('px.') && s.std.px.ym !== DEF.px.ym) && !(q.startsWith('ix.') && s.std.ix.ym !== DEF.ix.ym) && getAt(s.std, q) !== getAt(DEF, q));
+  const G = groupsFor(s), used = G.filter(g => !(pub && g.table === (c.gen ? 'supervG' : 'supervN')) && !(g.t.startsWith('용적률') && !g.items.some(i => inZ(i[0]))) && !(g.t.startsWith('공사비 단가:') && !(csOf(s) !== 'own' && (csOf(s) === 'avg' || g.t.endsWith(CS[csOf(s)])))) && !(g.t === '부담금 물가 연동' && ciOf(s) === 'own') && !(g.t.endsWith('(앱의 처음 값)') && csOf(s) !== 'own')), diff = g => g.table ? JSON.stringify(s.std[g.table]) !== JSON.stringify(DEF[g.table]) : g.items.some(([q]) => (!q.startsWith('zones.') || inZ(q)) && !(q.startsWith('px.') && s.std.px.ym !== DEF.px.ym) && !(q.startsWith('ix.') && s.std.ix.ym !== DEF.ix.ym) && getAt(s.std, q) !== getAt(DEF, q));
   h2('1) 확정 전 확인할 사항');
   const reg0 = c.charges.filter(x => x.on && !x.edited && REGION.includes(x.id)).map(x => x.nm), chk = used.filter(g => g.st === 'chk').map(g => g.t);
   if (reg0.length) para(`${reg0.join(', ')}: 지역과 연도별 고시 단가 확인 필요.`);
@@ -321,7 +321,7 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
   { // 프로젝트에서 직접 넣은 값
     const NM = { cars: ['주차 대수', '대'], designR: ['설계비 요율', '%'], supervR: ['감리비 요율', '%'], auxR: ['시설부대비 요율', '%'], intR: ['설계의도 구현 요율', '설계비 %'], pm: ['사업관리·부대비', '%'], dem: ['철거 연면적', '㎡'], visits: ['연 이용객', '명'], opY: ['연 운영비', '만원'], rentY: ['대관·임대 수입', '만원/년'], grade: ['설계도서 등급', ''], cls: ['건축물 종별', ''], sup: ['감리 방식', ''], civF: ['건설공사 분야', ''], civA: ['건설공사비', '억원'], exhA: ['전시공사비', '억원'] };
     for (const g of GROUPS) if (g.items && g.m.includes(md) && (!g.k || g.k === s.kind)) for (const [q, n, u] of g.items) NM[g.k ? q.split('.').slice(2).join('.') : q.replace(/^(sh|pub|udp?)\./, '')] ??= [n, u];
-    const TX = { grade: ['기본', '중급', '상급'], cls: ['자동', ...CLS.slice(1)], sup: ['전면 책임감리', '일반감리'], civF: CIV };
+    const TX = { grade: ['기본', '중급', '상급'], cls: ['자동', ...CLS.slice(1)], sup: SUP, civF: CIV };
     const n = (q, x) => (TX[q] ? TX[q][x] ?? '' : f(x, Number.isInteger(+x.toFixed(3)) ? 0 : 2)), a = Object.entries(s.ov).filter(([q, x]) => NM[q] && x !== stdOf(s, q) && !(q === 'civF' && !c.civ)), i = a.map(([q, x]) => [NM[q][0], n(q, x), stdOf(s, q) == null ? '자동 계산' : n(q, stdOf(s, q)), NM[q][1]]);
     if (i.length) { h2('2) 직접 입력한 조건'); table([['항목', 40], ['적용값', 20, 'r'], ['기준값', 20, 'r'], ['단위', 20]], i); }
     h2(`${i.length ? 3 : 2}) 기준값의 근거`);
