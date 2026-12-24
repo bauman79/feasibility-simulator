@@ -7,7 +7,7 @@ import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { vatOf, demOf, U, calc, val, stdOf, zoneOf, sum, yearly, solve, verdict, noIrr } from './engine.js';
 import { DEF, GROUPS, ST, CHECKED, groupsFor, getAt } from './model.js';
-import { HT, OWN, kindOf, modeOf } from './kinds.js';
+import { HT, OWN, CIV, CLS, civOf, kindOf, modeOf } from './kinds.js';
 import { NOIS, CAPS, DRS, solveProp, kpis, sens, limits, grid, isOver } from './tables.js';
 import { f, eok, pct, floorNm } from './fmt.js';
 import { HOW, METRO, WAY, heldOf, howNm, lotNm, lotLegal, udLegal } from './ud.js';
@@ -228,15 +228,16 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
     c.tax > 0 && ['토지 취득세', at('토지비', v('tax.land')), mil(c.tax), per(c.tax)],
     ...U.map((n, u) => c.gfaU[u] > 0 && [`지상 공사비(${n})`, `${f(c.gfaU[u])}㎡ × ${f(v('cu.' + u), 1)}만원/㎡`, mil(c.conU[u]), per(c.conU[u])]),
     c.conB > 0 && ['지하 공사비', `${f(c.ug + c.bs)}㎡ × ${f(v('cb'), 1)}만원/㎡`, mil(c.conB), per(c.conB)],
-    ['설계비', at('공사비', c.designR), mil(c.design), per(c.design)], ['감리비', at('공사비', c.supervR), mil(c.superv), per(c.superv)],
-    ['예비비', at(dev ? '공사비' : '사업비', v('cont')), mil(c.cont), per(c.cont)], ...(c.parts ? c.parts.filter(x => x[2] > 0).map(([n, k, x, b, r]) => [n, at(b, r) + (k === 'cmp' && x < c.design * r / 100 - 0.01 ? `, 한도 ${eok(v('cmpMax'))}원` : ''), mil(x), per(x)]) : [['사업관리·부대비', at('공사비', v('pm')), mil(c.pm), per(c.pm)]]),
+    c.civ > 0 && [`건설공사비(${CIV[civOf(s)]})`, '직접 입력', mil(c.civ), per(c.civ)], c.exh > 0 && ['전시공사비', '직접 입력(전시 설계 포함)', mil(c.exh), per(c.exh)],
+    [c.civ > 0 ? '건축 설계비' : '설계비', at(c.mix ? '건축공사비' : '공사비', c.designR), mil(c.designB), per(c.designB)], c.civ > 0 && ['건설공사 설계비', at('건설공사비', c.civR), mil(c.designC), per(c.designC)], ['감리비', at('공사비', c.supervR), mil(c.superv), per(c.superv)],
+    ['예비비', at(dev ? '공사비' : '사업비', v('cont')), mil(c.cont), per(c.cont)], ...(c.parts ? c.parts.filter(x => x[2] > 0).map(([n, k, x, b, r]) => [n, at(b, r) + (k === 'cmp' && x < c.designB * r / 100 - 0.01 ? `, 한도 ${eok(v('cmpMax'))}원` : ''), mil(x), per(x)]) : [['사업관리·부대비', at('공사비', v('pm')), mil(c.pm), per(c.pm)]]),
     c.demo > 0 && ['철거비', `${f(v('dem'))}㎡ × ${f(demOf(s).u, 2)}만원/㎡`, mil(c.demo), per(c.demo)],
     c.mgmt > 0 && ['일반관리·판매·인건비', `토지·공사·설계·감리 × ${f(v('mg') + v('ms') + v('ml'), 2)}%`, mil(c.mgmt), per(c.mgmt)],
     c.chg > 0 && ['부담금과 건물 취득세', '아래 2) 참조', mil(c.chg), per(c.chg)], c.sell > 0 && ['분양 경비', at('분양수입', v('sell')), mil(c.sell), per(c.sell)],
     !pub && ['금융비용', `평균 금리 ${f(c.rate0, 2)}%, 준공까지`, mil(c.fin), per(c.fin)],
     { r: ['합계', c.gfa ? `지상 연면적 기준 ${f(c.cost / c.gfa)}만원/㎡` : '', mil(c.cost), '100.0%'], b: 1 },
   ]);
-  note(dev ? '부가가치세, 법인세, 종합부동산세 제외.' : '공사비 단가에 부가가치세 포함.'); if (c.demo) note(`철거비: 서울시 ${PXI.ed}년 공사비 가이드라인 ${demOf(s).nm} 철거비 ${demOf(s).c}만원/㎡와 철거설계비 ${demOf(s).d}만원/㎡에 보정 ${f(demOf(s).adj, 2)}% 적용. 석면 제거비와 폐기물 처리비 별도.`); { const q = csNote(s, [0, 1, 2, 3, 4].filter(u => c.gfaU[u] > 0)); if (q) note(`공사비 단가: ${q}.`); }
+  note(dev ? '부가가치세, 법인세, 종합부동산세 제외.' : '공사비 단가에 부가가치세 포함.'); if (c.mix) note(`${[c.civ > 0 && '건설공사비: 건설부문 요율(기본조사설계와 실시설계)로 설계비 별도 산정, 감리비와 시설부대비 대상에 포함', c.exh > 0 && '전시공사비: 전시 설계가 포함된 금액으로 보아 설계비 산정에서 제외, 감리비와 시설부대비 대상에 포함'].filter(Boolean).join('. ')}. 현재 가격 기준 직접 입력값.`); if (c.demo) note(`철거비: 서울시 ${PXI.ed}년 공사비 가이드라인 ${demOf(s).nm} 철거비 ${demOf(s).c}만원/㎡와 철거설계비 ${demOf(s).d}만원/㎡에 보정 ${f(demOf(s).adj, 2)}% 적용. 석면 제거비와 폐기물 처리비 별도.`); { const q = csNote(s, [0, 1, 2, 3, 4].filter(u => c.gfaU[u] > 0)); if (q) note(`공사비 단가: ${q}.`); }
   h2('2) 부담금 검토'); unit();
   table([['항목', 25], ['판단', 13, 'c'], ['사유', 40], ['금액', 14, 'r']], c.charges.map(x => [x.nm, x.on ? '반영' : x.st === 'may' ? '확인 필요' : '제외', noun(x.why), x.on ? mil(x.val) : '-']).concat([{ r: ['합계', '', '', mil(c.chg)], b: 1 }])); ciLine();
   h2('3) 재원 구성'); unit();
@@ -318,13 +319,14 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
   para('용도지역별 허용 용도, 높이, 일조, 지구단위계획 등 건축 제한 별도 검토 필요.');
   if (s.ex) para('본 보고서는 예시 값으로 작성되어 실제 대지 조건 반영 필요.');
   { // 프로젝트에서 직접 넣은 값
-    const NM = { cars: ['주차 대수', '대'], designR: ['설계비 요율', '%'], supervR: ['감리비 요율', '%'], auxR: ['시설부대비 요율', '%'], intR: ['설계의도 구현 요율', '설계비 %'], pm: ['사업관리·부대비', '%'], dem: ['철거 연면적', '㎡'], visits: ['연 이용객', '명'], opY: ['연 운영비', '만원'], rentY: ['대관·임대 수입', '만원/년'], grade: ['설계도서 등급', ''] };
+    const NM = { cars: ['주차 대수', '대'], designR: ['설계비 요율', '%'], supervR: ['감리비 요율', '%'], auxR: ['시설부대비 요율', '%'], intR: ['설계의도 구현 요율', '설계비 %'], pm: ['사업관리·부대비', '%'], dem: ['철거 연면적', '㎡'], visits: ['연 이용객', '명'], opY: ['연 운영비', '만원'], rentY: ['대관·임대 수입', '만원/년'], grade: ['설계도서 등급', ''], cls: ['건축물 종별', ''], sup: ['감리 방식', ''], civF: ['건설공사 분야', ''], civA: ['건설공사비', '억원'], exhA: ['전시공사비', '억원'] };
     for (const g of GROUPS) if (g.items && g.m.includes(md) && (!g.k || g.k === s.kind)) for (const [q, n, u] of g.items) NM[g.k ? q.split('.').slice(2).join('.') : q.replace(/^(sh|pub|udp?)\./, '')] ??= [n, u];
-    const n = (q, x) => (q === 'grade' ? ['기본', '중급', '상급'][x] ?? '' : f(x, Number.isInteger(+x.toFixed(3)) ? 0 : 2)), a = Object.entries(s.ov).filter(([q, x]) => NM[q] && x !== stdOf(s, q)), i = a.map(([q, x]) => [NM[q][0], n(q, x), stdOf(s, q) == null ? '자동 계산' : n(q, stdOf(s, q)), NM[q][1]]);
+    const TX = { grade: ['기본', '중급', '상급'], cls: ['자동', ...CLS.slice(1)], sup: ['전면 책임감리', '일반감리'], civF: CIV };
+    const n = (q, x) => (TX[q] ? TX[q][x] ?? '' : f(x, Number.isInteger(+x.toFixed(3)) ? 0 : 2)), a = Object.entries(s.ov).filter(([q, x]) => NM[q] && x !== stdOf(s, q) && !(q === 'civF' && !c.civ)), i = a.map(([q, x]) => [NM[q][0], n(q, x), stdOf(s, q) == null ? '자동 계산' : n(q, stdOf(s, q)), NM[q][1]]);
     if (i.length) { h2('2) 직접 입력한 조건'); table([['항목', 40], ['적용값', 20, 'r'], ['기준값', 20, 'r'], ['단위', 20]], i); }
     h2(`${i.length ? 3 : 2}) 기준값의 근거`);
   }
-  const show = g => { if (g.table && ud) return '용지별 공사비 구간에 따라 적용'; if (g.table === 'auxT' || g.table === 'intT') return c.parts ? `공사비 ${eok(c.con / 1.1)}원(부가세 제외) 구간 ${f(g.table === 'auxT' ? c.auxR : c.intR, 2)}%` : '직접 입력한 비율 적용'; if (g.table) return g.table === 'superv' || g.table === 'supervG' ? `공사비 ${eok(c.con / vatOf(s))}원${vatOf(s) > 1 ? '(부가세 제외)' : ''} 구간 ${f(c.supervR, 2)}%` : `공사비 ${eok(c.con / vatOf(s))}원${vatOf(s) > 1 ? '(부가세 제외)' : ''} 구간 ${f(c.designR, 2)}%`; const it = g.items.filter(([q]) => (!q.startsWith('zones.') || inZ(q)) && (q.startsWith('px.') || csPrice(s, q.replace(/^ud\./, '')) == null)); return it.slice(0, ud && g.t.startsWith('용적률') ? 12 : 6).map(([q, n, u]) => { const x = getAt(s.std, q); return `${n} ${f(x, Number.isInteger(x) ? 0 : 2)}${u ? ' ' + u : ''}`; }).join(', ') + (it.length > (ud && g.t.startsWith('용적률') ? 12 : 6) ? ` 외 ${it.length - 6}개` : ''); };
+  const show = g => { if (g.table && ud) return '용지별 공사비 구간에 따라 적용'; if (g.table === 'auxT' || g.table === 'intT') return c.parts ? `${g.table === 'intT' && c.mix ? '건축공사비' : '공사비'} ${eok((g.table === 'intT' ? c.bld : c.con) / 1.1)}원(부가세 제외) 구간 ${f(g.table === 'auxT' ? c.auxR : c.intR, 2)}%` : '직접 입력한 비율 적용'; if (g.table === 'civT') return `건설공사비 ${eok(c.civ / 1.1)}원(부가세 제외) 구간 ${CIV[civOf(s)]} ${f(c.civR, 2)}%`; if (g.table) return g.table === 'supervN' || g.table === 'superv' || g.table === 'supervG' ? `공사비 ${eok(c.con / vatOf(s))}원${vatOf(s) > 1 ? '(부가세 제외)' : ''} 구간 ${f(c.supervR, 2)}%` : `${c.mix ? '건축공사비' : '공사비'} ${eok(c.bld / vatOf(s))}원${vatOf(s) > 1 ? '(부가세 제외)' : ''} 구간 ${f(c.designR, 2)}%`; const it = g.items.filter(([q]) => (!q.startsWith('zones.') || inZ(q)) && (q.startsWith('px.') || csPrice(s, q.replace(/^ud\./, '')) == null)); return it.slice(0, ud && g.t.startsWith('용적률') ? 12 : 6).map(([q, n, u]) => { const x = getAt(s.std, q); return `${n} ${f(x, Number.isInteger(x) ? 0 : 2)}${u ? ' ' + u : ''}`; }).join(', ') + (it.length > (ud && g.t.startsWith('용적률') ? 12 : 6) ? ` 외 ${it.length - 6}개` : ''); };
   table([['기준', 22], ['상태', 12, 'c'], ['출처', 28], ['기준값', 38]], used.map(g => [g.t, diff(g) ? { t: '직접 수정', b: 1 } : { t: ST[g.st], c: g.st === 'chk' ? BAD : INK }, diff(g) ? '사용자 입력' : (g.src || '-').replace('예전 앱', '기존 검토 자료'), show(g)].map((x, i) => (i ? x : x.replace(' (앱의 처음 값)', '')))), { z: 7.8 });
   note(`원문 확인일 ${CHECKED}. 요율표는 공사비 구간 사이를 직선보간하여 적용.`);
   note('본 검토는 기획 단계의 개략 분석으로 감정평가, 예비타당성조사, 투자심사를 대신하지 않음.');

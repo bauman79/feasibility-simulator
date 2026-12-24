@@ -21,6 +21,13 @@ for (const k of FAC) Object.assign(KIND[k], { us: [4], w: [0, 0, 0, 0, 100], sm:
 // hard: 설계 대가기준의 제3종(복잡), hardS: 책임감리 요율의 복잡한 공종
 for (const k of ['museum', 'exhibit', 'library', 'gym', 'culture']) KIND[k].hard = 1;
 for (const k of ['museum', 'exhibit', 'gym', 'culture']) KIND[k].hardS = 1;
+// 건축물 종별(1~3)과 감리 방식. 고르지 않으면 시설에 맞춘다. 종별을 바꾸면 감리 공종(단순·보통·복잡)도 따라간다
+export const clsAuto = s => (kindOf(s).hard ? 3 : 2);
+export const clsOf = s => ([1, 2, 3].includes(s.ov?.cls) ? s.ov.cls : clsAuto(s));
+export const gradeOf = s => (clsOf(s) === clsAuto(s) ? (kindOf(s).hardS ? 3 : 2) : clsOf(s));
+export const isGen = s => s.ov?.sup === 1;
+export const CLS = ['', '제1종', '제2종', '제3종'], GRADE = ['', '단순', '보통', '복잡'], CIV = ['도로', '철도', '항만', '상수도', '하천'];
+export const civOf = s => Math.min(4, Math.max(0, Math.round(s.ov?.civF ?? 0)));
 export const kindOf = s => KIND[s.kind] || KIND.mix;
 export const modeOf = s => kindOf(s).m;
 export const OWN = { pri: '민간', pub: '공공' };

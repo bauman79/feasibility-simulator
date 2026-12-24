@@ -1,7 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { U, fitTotal, demOf, DEMF, calc, val, stdOf, farOf, zoneOf, autoFloors, priceKey, sum, shares } from './engine.js';
 import { setKind, ZONES, DEF, copy } from './model.js';
-import { KIND, OWN, HT, kindOf, modeOf } from './kinds.js';
+import { KIND, OWN, HT, CIV, CLS, GRADE, civOf, clsAuto, clsOf, gradeOf, isGen, kindOf, modeOf } from './kinds.js';
 import { isOver } from './tables.js';
 import { useState } from 'react';
 import { f, eok, floorNm } from './fmt.js';
@@ -66,10 +66,23 @@ function Index({ s, c, up }) {
     <p className="note">{cur === 'own' ? '지금 내는 금액은 고시값입니다. 연동은 새 고시가 나왔을 때의 금액을 어림합니다.' : `${whenOf(s)}까지 오른 만큼 ${rate(cur)}로 셈합니다. 실제 부과액은 그때의 고시값입니다.`} 올해 고시된 하수도 단가와 과밀부담금 표준건축비, 직접 넣은 금액은 그대로 둡니다. 건설투자 디플레이터는 GDP 디플레이터 가운데 공사비에 맞는 항목입니다.</p>
     {old && <p className="note"><button type="button" className="lk" onClick={() => up(d => { d.std.ix = copy(DEF.ix); })}>{ymNm(DEF.ix.ym)} 최신 물가로 바꾸기</button></p>}{!c.chg && <p className="note">지금은 부담금이 없습니다.</p>}</div>;
 }
+// 공공건축의 종별과 감리 방식. 고르면 설계비, 설계의도 구현, 감리비 요율이 함께 바뀐다
+const Class = ({ s, up }) => <><div className="lb">건축물 종별</div><Chips list={[0, 1, 2, 3].map(i => [i, i ? CLS[i] : `자동(${CLS[clsAuto(s)]})`])} cur={s.ov.cls ?? 0} on={v => up(x => { if (v) x.ov.cls = v; else delete x.ov.cls; for (const k of ['designR', 'intR', 'supervR']) delete x.ov[k]; })} />
+  <p className="note">제1종은 공장·창고, 제2종은 청사·업무시설, 제3종은 도서관·전시장·체육관 같은 시설입니다.</p>
+  <div className="lb">감리 방식</div><Chips list={[[0, '전면 책임감리'], [1, '일반감리']]} cur={isGen(s) ? 1 : 0} on={v => up(x => { if (v) x.ov.sup = 1; else delete x.ov.sup; delete x.ov.supervR; })} />
+  <p className="note">{isGen(s) ? `비상주 감리의 ${CLS[clsOf(s)]} 요율입니다.` : `책임감리의 ${GRADE[gradeOf(s)]} 공종 요율입니다. 200억원이 안 되는 공사는 의무가 아닙니다.`}</p></>;
+// 건축공사와 함께 하는 건설(토목)공사와 전시공사
+function Mixed({ s, c, up, put, end }) {
+  return <details open={c.mix || undefined}><summary>{c.mix ? [c.civ > 0 && `건설공사비 ${eok(c.civ)}`, c.exh > 0 && `전시공사비 ${eok(c.exh)}`].filter(Boolean).join(', ') : '건설(토목)·전시공사비 추가'}</summary>
+    <p>도로 같은 토목공사나 전시공사가 함께 있을 때만 넣으세요. 부가세를 포함한 지금 가격입니다.</p>
+    <div className="two"><Field {...{ s, put, end }} k="civA" l="건설공사비" u="억원" sm hint="없으면 0" /><Field {...{ s, put, end }} k="exhA" l="전시공사비" u="억원" sm hint="없으면 0" /></div>
+    {c.civ > 0 && <><div className="lb">건설공사 분야</div><Chips list={CIV.map((n, i) => [i, n])} cur={civOf(s)} on={v => up(x => { x.ov.civF = v; })} /><p className="note">건설공사 설계비는 {eok(c.designC)}입니다. 건설부문 요율 {f(c.civR, 2)}%(기본조사설계와 실시설계)를 썼습니다.</p></>}
+    {c.exh > 0 && <p className="note">전시공사비에는 전시 설계가 들어 있다고 보고 설계비를 셈할 때 뺍니다. 감리비와 시설부대비에는 넣습니다.</p>}</details>;
+}
 // 공공건축의 부대비 항목과 철거비
 function Extra({ s, c, up, put, end }) {
   const d = demOf(s), auto = k => calc({ ...s, ov: { ...s.ov, [k]: undefined } })[k];
-  return <>{c.parts ? <details><summary>조사·부대·공모비 {eok(c.pm)} 자동 계산</summary><Table cap="요율로 셈한 금액" rows={c.parts.map(([n, , x, b, r]) => [n, eok(x), `${b}의 ${f(r, 2)}%`])} tot={['합계', eok(c.pm)]} />
+  return <><Mixed {...{ s, c, up, put, end }} />{c.parts ? <details><summary>조사·부대·공모비 {eok(c.pm)} 자동 계산</summary><Table cap="요율로 셈한 금액" rows={c.parts.map(([n, , x, b, r]) => [n, eok(x), `${b}의 ${f(r, 2)}%`])} tot={['합계', eok(c.pm)]} />
     <p>설계의도 구현 대가는 부가세를 뺀 설계비가 1억원 이상일 때 넣고, 설계공모 보상은 최대 {eok(val(s, 'cmpMax'))}입니다. 공모를 하지 않으면 0을 넣으세요.</p>
     <div className="two"><Field {...{ s, put, end }} k="svy" l="조사설계비" u="%" sm /><Field {...{ s, put, end }} k="auxR" base={auto('auxR')} l="시설부대비" u="%" sm hint="자동" /><Field {...{ s, put, end }} k="intR" base={auto('intR')} l="설계의도 구현" u="설계비 %" sm hint="자동" /><Field {...{ s, put, end }} k="cmp" l="설계공모 보상" u="설계비 %" sm /></div></details>
     : <p className="note">부대비는 전에 넣은 공사비의 {f(s.ov.pm, 2)}%({eok(c.pm)})로 셈합니다. <button type="button" className="lk" onClick={() => put('pm', null)}>항목별 요율로 바꾸기</button></p>}
@@ -121,9 +134,9 @@ const ALL = [
   { s: 3, k: '공사비', h: '공사비는 어느 수준인가요?', p: '단가 기준과 수준을 고르면 용도별 단가가 한꺼번에 바뀝니다. 견적이 있으면 직접 고치세요.', hot: 'con',
     b: ({ s, c, up, put, end }) => <><Basis {...{ s, up, end }} us={used(c)} /><div className="lb">수준</div><Chips list={LV} cur={LV.find(([v]) => used(c).every(u => val(s, 'cu.' + u) === (v === 1 ? stdOf(s, 'cu.' + u) : Math.round(stdOf(s, 'cu.' + u) * v))))?.[0]} on={v => up(x => { for (const k of ['cu.0', 'cu.1', 'cu.2', 'cu.3', 'cu.4', 'cb']) if (v === 1) delete x.ov[k]; else x.ov[k] = Math.round(stdOf(x, k) * v); })} />
       <div className="two">{used(c).map(u => <Field key={u} {...{ s, put, end }} k={'cu.' + u} l={U[u]} u="만원/㎡" sm />)}<Field {...{ s, put, end }} k="cb" l="지하" u="만원/㎡" sm /></div>
-      <details><summary>설계비 {eok(c.design)}, 감리비 {eok(c.superv)} 자동 계산</summary><p>{modeOf(s) === 'dev' ? '건축사 대가기준의 제2종 요율을 공사비에 맞춰 적용합니다. 상주감리 대상이면 감리 요율을 높이세요.' : '설계비는 건축사 대가기준, 감리비는 전면 책임감리 요율을 시설과 공사비에 맞춰 적용합니다. 200억원이 안 되는 공사는 책임감리가 의무가 아니니 감리 방식에 맞춰 낮추세요.'}</p><div className="lb">설계도서 등급</div><Chips list={[[0, '기본'], [1, '중급'], [2, '상급']]} cur={val(s, 'grade')} on={v => up(x => { x.ov.grade = v; delete x.ov.designR; })} />
+      <details><summary>설계비 {eok(c.design)}, 감리비 {eok(c.superv)} 자동 계산</summary><p>{modeOf(s) === 'dev' ? '건축사 대가기준의 제2종 요율을 공사비에 맞춰 적용합니다. 상주감리 대상이면 감리 요율을 높이세요.' : modeOf(s) === 'pub' ? '설계비와 감리비 요율을 종별과 공사비에 맞춰 적용합니다.' : '설계비는 건축사 대가기준, 감리비는 전면 책임감리 요율을 시설과 공사비에 맞춰 적용합니다. 200억원이 안 되는 공사는 책임감리가 의무가 아니니 감리 방식에 맞춰 낮추세요.'}</p>{modeOf(s) === 'pub' && <Class {...{ s, up }} />}<div className="lb">설계도서 등급</div><Chips list={[[0, '기본'], [1, '중급'], [2, '상급']]} cur={val(s, 'grade')} on={v => up(x => { x.ov.grade = v; delete x.ov.designR; })} />
         <div className="two"><Field {...{ s, put, end }} k="designR" base={calc({ ...s, ov: { ...s.ov, designR: undefined } }).designR} l="설계비" u="%" sm hint="자동" /><Field {...{ s, put, end }} k="supervR" base={calc({ ...s, ov: { ...s.ov, supervR: undefined } }).supervR} l="감리비" u="%" sm hint="자동" /><Field {...{ s, put, end }} k="cont" l="예비비" u="%" sm />{modeOf(s) !== 'pub' && <Field {...{ s, put, end }} k="pm" l="사업관리·부대비" u="%" sm />}</div></details>{modeOf(s) === 'pub' && <Extra {...{ s, c, up, put, end }} />}</>,
-    a: ({ s, c }) => modeOf(s) === 'pub' ? <>공사비는 <B>{eok(c.con)}</B>입니다. 전체 연면적 {f(c.tot)}㎡(지하 {f(c.tot - c.gfa)}㎡ 포함)에 단가를 곱한 값입니다.</> : <>공사비는 <B>{eok(c.con)}</B>이고, 지상 연면적으로 나누면 {py(c.con / (c.gfa || 1))}입니다.</>, l: ({ c }) => eok(c.con) },
+    a: ({ s, c }) => modeOf(s) === 'pub' ? <>공사비는 <B>{eok(c.con)}</B>입니다. 전체 연면적 {f(c.tot)}㎡(지하 {f(c.tot - c.gfa)}㎡ 포함)에 단가를 곱한 {c.mix ? <>건축공사비 {eok(c.bld)}에 {[c.civ > 0 && `건설공사비 ${eok(c.civ)}`, c.exh > 0 && `전시공사비 ${eok(c.exh)}`].filter(Boolean).join(', ')}을 더했습니다.</> : '값입니다.'}</> : <>공사비는 <B>{eok(c.con)}</B>이고, 지상 연면적으로 나누면 {py(c.con / (c.gfa || 1))}입니다.</>, l: ({ c }) => eok(c.con) },
   { s: 3, k: '부담금', h: '내야 할 부담금을 확인하세요', p: '규모와 용도로 의무 항목을 골라 금액까지 넣었습니다. 그대로 두거나, 필요한 것만 고치세요.', hot: 'chg',
     b: x => <Charges {...x} />, a: ({ s, c }) => { const z = c.charges.find(x => x.on && !x.val); return z ? { bad: `${z.nm} 금액을 넣어 주세요.` } : modeOf(s) === 'pub' ? <>부담금은 모두 <B>{eok(c.chg)}</B>입니다. 취득세는 비과세로 보았습니다.</> : <>부담금과 건물 취득세는 모두 <B>{eok(c.chg)}</B>입니다. 토지 취득세는 토지비에 넣었습니다.</>; }, l: ({ c }) => eok(c.chg) },
   { s: 4, m: 'dev', k: '분양·임대', h: '팔 건가요, 임대할 건가요?', p: '용도마다 고르고 값을 넣으세요. 모두 전용면적 기준이고, 상가는 1층 단가입니다.', hot: 'rev',

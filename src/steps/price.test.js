@@ -52,3 +52,20 @@ test('부대비 경계: 작은 설계비, 공모 한도, 전에 넣은 비율', 
   b.ov.pm = 2; c = calc(clean(copy(b))); assert.equal(c.parts, null); near(c.pm, c.con * 0.02);
   for (const k of ['mix', 'sh']) { const y = calc(example({}, k)); assert.equal(y.parts, null); assert.equal(y.demo, 0); }
 });
+test('종별과 감리 방식을 고르면 요율이 함께 바뀐다', () => {
+  const s = blank(); setKind(s, 'etc'); Object.assign(s, { area: 1000, cs: 'own' }); fitTotal(s, 2000); s.ov['cu.4'] = s.ov.cb = 330; s.ov.dem = 0;   // 66억원, 부가세 제외 60억원
+  const mid = (a, b, r) => a + (b - a) * r, c2 = calc(s); near(c2.designR, mid(4.33, 4.22, 0.2), 1e-9);
+  s.ov.cls = 2; assert.equal(calc(s).cost, c2.cost); s.ov.cls = 1; let c = calc(s); near(c.designR, mid(3.9, 3.8, 0.2), 1e-9); near(c.supervR, mid(11.75, 10.49, 0.5), 1e-9); near(c.intR, mid(7.84, 7.64, 0.2), 1e-9);
+  s.ov.cls = 3; c = calc(s); near(c.designR, mid(4.76, 4.65, 0.2), 1e-9); near(c.supervR, mid(14.44, 12.81, 0.5), 1e-9); near(c.intR, mid(9.59, 9.34, 0.2), 1e-9);
+  s.ov.sup = 1; near(calc(s).supervR, mid(1.18, 1.14, 0.2), 1e-9); assert.deepEqual(clean(copy(s)).ov, s.ov);
+  const l = example({}, 'library'), a = calc(l).cost; l.ov.cls = 3; assert.equal(calc(l).cost, a);
+});
+test('건설공사와 전시공사: 설계는 나눠 셈하고 감리와 부대비에는 모두 넣는다', async () => {
+  const s = blank(); setKind(s, 'etc'); Object.assign(s, { area: 1000, cs: 'own' }); fitTotal(s, 2000); s.ov['cu.4'] = s.ov.cb = 330;
+  const a = calc(s); Object.assign(s.ov, { exhA: 20 }); let c = calc(s); near(c.design, a.design); assert.equal(c.parts[0][2], a.parts[0][2]); near(c.parts[2][2], a.parts[2][2]); near(c.con, a.con + 2e5); assert.equal(c.landEnd, a.landEnd);
+  near(c.superv, c.con * (10.73 + (11.65 - 10.73) * (100 - 860000 / 11000) / 30) / 100, 0.1);
+  Object.assign(s.ov, { civA: 33 }); c = calc(s); near(c.designC, 330000 * (1.88 + 3.54) / 100); near(c.designB, a.design); near(c.con, a.con + 5.3e5); near(c.flow.reduce((x, r) => x + r.dev, 0), c.cost, 0.5);
+  s.ov.civF = 4; near(calc(s).civR, 1.88 + 3.39, 1e-9); assert.ok((await build(s)).byteLength > 5000);
+  s.ov.civA = s.ov.exhA = 0; assert.equal(calc(s).cost, a.cost);
+  const old = copy(s); delete old.std.civT; delete old.std.design1; delete old.std.supervN; old.std.supervG = old.std.supervG.map(r => r.slice(0, 3)); assert.deepEqual(clean(old).std, s.std);
+});

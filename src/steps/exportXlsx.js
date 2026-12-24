@@ -1,8 +1,8 @@
 import { ciNote } from './levy.js';
 import { csNote } from './price.js';
 import ExcelJS from 'exceljs';
-import { U, calc, val, zoneOf, farOf, parkPer, supervTable, designTable, vatOf, auxTable, intTable, demOf, transCut, sum, SALE_IN, LIM } from './engine.js';
-import { HT, OWN, kindOf } from './kinds.js';
+import { U, calc, val, zoneOf, farOf, parkPer, supervTable, designTable, vatOf, auxTable, intTable, civTable, demOf, transCut, sum, SALE_IN, LIM } from './engine.js';
+import { HT, OWN, CIV, CLS, GRADE, civOf, clsOf, gradeOf, isGen, kindOf } from './kinds.js';
 import { floorNm } from './fmt.js';
 import { isUd } from './ud.js';
 import { buildUd } from './exportUd.js';
@@ -50,6 +50,7 @@ export async function build(s) {
   if (!pub) { inp('주거 1세대 전용면적', 'unit', v('unit'), '㎡'); inp('주거 주차 기준', 'parkH', parkPer(s), '대/세대', '1세대 전용면적에 맞는 값'); inp('주거 1대당 전용면적 합계', 'hm2', v('park.hm2'), '㎡'); }
   if (sh) { r++; grp('공급 방식'); HT.forEach((n, i) => inp(n, `ht${i}`, s.ht[i], '%')); HT.forEach((n, i) => inp(`${n} 적용 비율`, `hs${i}`, F(`IF({ht0}+{ht1}+{ht2}+{ht3}>0,{ht${i}}/({ht0}+{ht1}+{ht2}+{ht3}),${i ? 0 : 1})`, c.hs[i]))); }
   r++; grp('공사비'); [['지하 공사비', 'cb', '만원/㎡'], ['법정 대비 계획 대수', 'pk', '%'], ['1대당 지하면적', 'car', '㎡'], ['예비비', 'cont', '%'], ...(c.parts ? [['조사설계비', 'svy', '공사비 %'], ['설계공모 보상', 'cmp', '설계비 %'], ['설계공모 보상 한도', 'cmpMax', '만원'], ['설계의도 구현 대상 설계비', 'intMin', '만원']] : [['사업관리·부대비', 'pm', '%']]), ...(pub ? [['철거할 연면적', 'dem', '㎡']] : []), ...(sh ? [['일반관리비', 'mg', '%'], ['판매비', 'ms', '%'], ['직접인건비', 'ml', '%']] : [])].forEach(([n, k, u]) => inp(n, k, v(k), u));
+  if (c.civ) inp('건설공사비', 'civE', v('civA'), '억원', `${CIV[civOf(s)]}. 설계는 건설부문 요율`); if (c.exh) inp('전시공사비', 'exhE', v('exhA'), '억원', '전시 설계 포함. 설계비 계산에서 뺌');
   if (pub) { const d = demOf(s), n = `서울시 가이드라인 ${d.nm}`; inp('철거비 단가', 'demC', d.c, '만원/㎡', n); inp('철거설계비 단가', 'demD', d.d, '만원/㎡', n); inp('철거비 물가 보정률', 'demJ', d.adj, '%', '서울시 공사비 단가와 같은 보정률'); }
   const list = a => a.forEach(([n, k, u]) => inp(n, k, v(k), u));
   r++; grp(pub ? '이용과 운영' : '분양·임대 운영');
@@ -68,12 +69,13 @@ export async function build(s) {
   const dt = designTable(s), st = supervTable(s), t0 = 5;
   dt.forEach((x, i) => { put(S1, `F${t0 + i}`, x[0], { fmt: '#,##0.#', in: 1 }); put(S1, `G${t0 + i}`, x[1 + v('grade')], { fmt: '0.00', in: 1 }); });
   st.forEach((x, i) => { put(S1, `H${t0 + i}`, x[0], { fmt: '#,##0.#', in: 1 }); put(S1, `I${t0 + i}`, x[1], { fmt: '0.00', in: 1 }); });
-  put(S1, `F${t0 + dt.length}`, `${dt === s.std.design ? '제2종' : '제3종'}, 설계도서 ${['기본', '중급', '상급'][v('grade')]}`, { line: false }); put(S1, `H${t0 + st.length}`, dev ? '비상주 감리' : '전면 책임감리', { line: false });
+  put(S1, `F${t0 + dt.length}`, `${CLS[clsOf(s)]}, 설계도서 ${['기본', '중급', '상급'][v('grade')]}`, { line: false }); put(S1, `H${t0 + st.length}`, dev ? '비상주 감리' : pub && isGen(s) ? `일반감리 ${CLS[clsOf(s)]}` : `전면 책임감리(${GRADE[gradeOf(s)]})`, { line: false });
+  if (c.civ) { ['공사비(억원)', '건설 설계(%)'].forEach((t, i) => { const e = put(S1, 'NO'[i] + 4, t, { b: 1, al: 'center' }); e.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFEFEB' } }; S1.getColumn('NO'[i]).width = 15; }); civTable(s).forEach((x, i) => { put(S1, `N${t0 + i}`, x[0], { fmt: '#,##0.#', in: 1 }); put(S1, `O${t0 + i}`, x[1], { fmt: '0.00', in: 1 }); }); put(S1, `N${t0 + civTable(s).length}`, `${CIV[civOf(s)]}, 기본조사설계 + 실시설계`, { line: false }); }
   if (c.parts) {
     ['공사비(억원)', '시설부대비(%)', '공사비(억원)', '설계의도 구현(%)'].forEach((t, i) => { const e = put(S1, 'JKLM'[i] + 4, t, { b: 1, al: 'center' }); e.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFEFEB' } }; S1.getColumn('JKLM'[i]).width = 15; });
     [[auxTable(s), 'J', 'K'], [intTable(s), 'L', 'M']].forEach(([a, X, Y]) => a.forEach((x, i) => { put(S1, `${X}${t0 + i}`, x[0], { fmt: '#,##0.#', in: 1 }); put(S1, `${Y}${t0 + i}`, x[1], { fmt: '0.00', in: 1 }); }));
   }
-  const fee = (X, Y, n) => { const t1 = t0 + n - 1, q = "'입력·기준'!", T = l => `${q}$${l}$${t0}:$${l}$${t1}`, x = `({con}/${vatOf(s) * 1e4})`, m = `MATCH(${x},${T(X)},1)`, g = (l, d) => `INDEX(${T(l)},${m}${d})`; return `IF(${x}<=${q}$${X}$${t0},${q}$${Y}$${t0},IF(${x}>=${q}$${X}$${t1},${q}$${Y}$${t1},${g(Y, '')}+(${g(Y, '+1')}-${g(Y, '')})*(${x}-${g(X, '')})/(${g(X, '+1')}-${g(X, '')})))`; };
+  const fee = (X, Y, n, B = 'con') => { const t1 = t0 + n - 1, q = "'입력·기준'!", T = l => `${q}$${l}$${t0}:$${l}$${t1}`, x = `({${B}}/${vatOf(s) * 1e4})`, m = `MATCH(${x},${T(X)},1)`, g = (l, d) => `INDEX(${T(l)},${m}${d})`; return `IF(${x}<=${q}$${X}$${t0},${q}$${Y}$${t0},IF(${x}>=${q}$${X}$${t1},${q}$${Y}$${t1},${g(Y, '')}+(${g(Y, '+1')}-${g(Y, '')})*(${x}-${g(X, '')})/(${g(X, '+1')}-${g(X, '')})))`; };
 
   // ── 면적·수입 ──
   title(S2, '면적과 수입', s.fl ? '층별로 직접 넣은 면적입니다.' : '연면적은 대지면적, 용적률, 용도 비율로 계산하고 층마다 나눕니다.');
@@ -104,22 +106,23 @@ export async function build(s) {
     ['유효 수입(공실 제외)', 'egi', F(pub ? '{gross}' : '{gross}*(1-{vac}/100)', c.egi)], ['운영비', 'opexA', pub ? s.ov.opY ?? F('({gfa}+{bs})*{op}', c.opY) : F('{egi}*{opex}/100', c.opex)], ['재산세', 'ptax', pub ? 0 : F(`IF({gross}>0,(${sh ? '({keepR}+{convR})*({gfa}+{bs})' : us.map(u => `IF({sm${u}}=1,0,{gfa${u}}+{bs${u}})`).join('+')})/({gfa}+{bs})*({con}*{tax.baseB}/100*{tax.holdB}/100+{land}*{tax.baseL}/100*{tax.holdL}/100),0)`, c.ptax)], ...(sh ? [['계속 갖는 비율', 'keepR', F(`(({gfa0}+{bs0})*({hs1}+{hs2})+${us.filter(u => u).map(u => `IF({sm${u}}=1,0,{gfa${u}}+{bs${u}})`).join('+') || 0})/({gfa}+{bs})`, c.keepR), 'r'], ['분양전환 비율', 'convR', F('({gfa0}+{bs0})*{hs3}/({gfa}+{bs})', c.convR), 'r'],
       ['계속 갖는 부분의 보증금', 'depK', F('{ex0}*({hs1}*{rd}+{hs2}*{mkt}*{jr}/100)*(1-{vac}/100)+({gross}-{ex0}*{hs1}*{rp0}*12)/12*{dep}', c.depK)], ['분양전환 부분의 보증금', 'depC', F('{ex0}*{hs3}*{mkt}*{jr}/100*(1-{vac}/100)', c.depC)], ['분양전환 수입', 'conv', F('{ex0}*{hs3}*{mkt}*{cvR}/100', c.conv)],
       ['수선유지비(계속 갖는 부분)', 'maintK', F('{con}*{maint}/100*{keepR}', c.maintK)], ['수선유지비(분양전환 부분)', 'maintC', F('{con}*{maint}/100*{convR}', c.maintC)]] : []),
-    [dev ? '순임대수익(NOI)' : '첫해 운영수지', 'noi', F('{egi}-{opexA}-{ptax}-{maintK}-{maintC}', c.noi)], ...(dev ? [['임대 자산가치', 'value', F('IF({cap}>0,MAX({noi},0)/({cap}/100),0)', c.value)]] : [['운영 종료 때 잔존가치', 'landEnd', F(sh ? '{land}*{keepR}*{landRes}/100*(1+{landUp}/100)^({T}/4)' : '{land}*{landRes}/100+{con}*{res}/100', c.landEnd)]]), ['보증금', 'depA', pub ? 0 : F(sh ? '{depK}+{depC}' : '{gross}/12*{dep}', c.dep)],
+    [dev ? '순임대수익(NOI)' : '첫해 운영수지', 'noi', F('{egi}-{opexA}-{ptax}-{maintK}-{maintC}', c.noi)], ...(dev ? [['임대 자산가치', 'value', F('IF({cap}>0,MAX({noi},0)/({cap}/100),0)', c.value)]] : [['운영 종료 때 잔존가치', 'landEnd', F(sh ? '{land}*{keepR}*{landRes}/100*(1+{landUp}/100)^({T}/4)' : `{land}*{landRes}/100+{${c.mix ? 'bld' : 'con'}}*{res}/100`, c.landEnd)]]), ['보증금', 'depA', pub ? 0 : F(sh ? '{depK}+{depC}' : '{gross}/12*{dep}', c.dep)],
   ].forEach(([n, k, f, z]) => { const a = at(y); put(S2, a.A, n); put(S2, a.B, ''); put(S2, a.C, f, { fmt: z ? '0.0000' : W, key: k, in: typeof f === 'number' }); y++; });
 
   // ── 사업비 ──
   title(S3, '사업비', '금액은 만원입니다. 부담금의 적용 칸을 1이나 0으로 바꾸면 넣거나 뺄 수 있습니다.');
   y = 4; head(S3, y++, ['항목', '금액(만원)', '요율(%)', '산식']);
   const cost = (n, k, f, note, rate) => { const a = at(y); put(S3, a.A, n); put(S3, a.B, f, { fmt: W, key: k, in: typeof f === 'number' }); put(S3, a.C, rate ? rate[1] : '', { fmt: P2, key: rate?.[0], in: typeof rate?.[1] === 'number' }); put(S3, a.D, note); y++; };
-  const c0 = y;
+  const c0 = y, BL = c.mix ? 'bld' : 'con';
   cost('토지비', 'land', F('{area}*{landP}', c.land), '대지면적 × 단가'); cost('토지 취득세', 'taxL', F('{land}*{tax.land}/100', c.tax), '토지비 × 세율');
-  cost('지상 공사비', 'conA', F(us.map(u => `{gfa${u}}*{cu${u}}`).join('+'), c.con - c.conB), '용도별 연면적 × 단가'); cost('지하 공사비', 'conB', F('({ug}+{bs})*{cb}', c.conB), '지하 면적 × 단가');
-  cost('설계비', 'design', F('{con}*{designR}/100', c.design), dev || sh ? '공사비 × 대가요율(직선보간)' : '공사비 × 대가요율(부가세 뺀 공사비 구간, 직선보간)', ['designR', s.ov.designR ?? F(fee('F', 'G', dt.length), c.designR)]); cost('감리비', 'superv', F('{con}*{supervR}/100', c.superv), dev || sh ? '공사비 × 대가요율(직선보간)' : '공사비 × 대가요율(부가세 뺀 공사비 구간, 직선보간)', ['supervR', s.ov.supervR ?? F(fee('H', 'I', st.length), c.supervR)]);
-  if (sh) cost('일반관리·판매·인건비', 'mgmt', F('({land}+{con}+{design}+{superv})*({mg}+{ms}+{ml})/100', c.mgmt), '토지, 공사, 설계, 감리의 합계 × 비율'); cost('예비비', 'contA', F(dev ? '{con}*{cont}/100' : `({land}+{con}+{design}+{superv}+{pmA}+{mgmt}${pub ? '+{demoA}' : ''})*{cont}/100`, c.cont), dev ? '공사비 × 비율' : '위 비용의 합계 × 비율'); 
+  cost('지상 공사비', 'conA', F(us.map(u => `{gfa${u}}*{cu${u}}`).join('+'), c.bld - c.conB), '용도별 연면적 × 단가'); cost('지하 공사비', 'conB', F('({ug}+{bs})*{cb}', c.conB), '지하 면적 × 단가');
+  if (c.civ) cost('건설공사비', 'civ', F('{civE}*10000', c.civ), '직접 입력'); if (c.exh) cost('전시공사비', 'exh', F('{exhE}*10000', c.exh), '직접 입력(전시 설계 포함)');
+  cost(c.civ ? '건축 설계비' : '설계비', 'designB', F(`{${BL}}*{designR}/100`, c.designB), dev || sh ? '공사비 × 대가요율(직선보간)' : '공사비 × 대가요율(부가세 뺀 공사비 구간, 직선보간)', ['designR', s.ov.designR ?? F(fee('F', 'G', dt.length, BL), c.designR)]); if (c.civ) cost('건설공사 설계비', 'designC', F('{civ}*{civR}/100', c.designC), '건설공사비 × 요율(부가세 뺀 공사비 구간, 직선보간)', ['civR', F(fee('N', 'O', civTable(s).length, 'civ'), c.civR)]); cost('감리비', 'superv', F('{con}*{supervR}/100', c.superv), dev || sh ? '공사비 × 대가요율(직선보간)' : '공사비 × 대가요율(부가세 뺀 공사비 구간, 직선보간)', ['supervR', s.ov.supervR ?? F(fee('H', 'I', st.length), c.supervR)]);
+  if (sh) cost('일반관리·판매·인건비', 'mgmt', F('({land}+{con}+{DSG}+{superv})*({mg}+{ms}+{ml})/100', c.mgmt), '토지, 공사, 설계, 감리의 합계 × 비율'); cost('예비비', 'contA', F(dev ? '{con}*{cont}/100' : `({land}+{con}+{DSG}+{superv}+{pmA}+{mgmt}${pub ? '+{demoA}' : ''})*{cont}/100`, c.cont), dev ? '공사비 × 비율' : '위 비용의 합계 × 비율'); 
   if (c.parts) {
     const [a1, a2, a3, a4] = c.parts.map(x => x[2]), T = '공사비 × 요율(부가세 뺀 공사비 구간, 직선보간)';
-    cost('조사설계비', 'svyA', F('{con}*{svy}/100', a1), '공사비 × 비율'); cost('시설부대비', 'auxA', F('{con}*{auxR}/100', a2), T, ['auxR', s.ov.auxR ?? F(fee('J', 'K', auxTable(s).length), c.auxR)]);
-    cost('설계의도 구현 대가', 'intA', F('{design}*{intR}/100', a3), '설계비 × 요율. 설계비(부가세 제외)가 기준보다 적으면 0', ['intR', s.ov.intR ?? F(`IF({design}/1.1>={intMin},${fee('L', 'M', intTable(s).length)},0)`, c.intR)]); cost('설계공모 보상', 'cmpA', F('MIN({design}*{cmp}/100,{cmpMax})', a4), '설계비 × 비율, 한도까지');
+    cost('조사설계비', 'svyA', F(`{${BL}}*{svy}/100`, a1), c.mix ? '건축공사비 × 비율' : '공사비 × 비율'); cost('시설부대비', 'auxA', F('{con}*{auxR}/100', a2), T, ['auxR', s.ov.auxR ?? F(fee('J', 'K', auxTable(s).length), c.auxR)]);
+    cost('설계의도 구현 대가', 'intA', F('{designB}*{intR}/100', a3), '설계비 × 요율. 설계비(부가세 제외)가 기준보다 적으면 0', ['intR', s.ov.intR ?? F(`IF({designB}/1.1>={intMin},${fee('L', 'M', intTable(s).length, BL)},0)`, c.intR)]); cost('설계공모 보상', 'cmpA', F('MIN({designB}*{cmp}/100,{cmpMax})', a4), '설계비 × 비율, 한도까지');
   } else cost('사업관리·부대비', 'pmA', F('{con}*{pm}/100', c.pm), '공사비 × 비율');
   if (pub) cost('철거비', 'demoA', F('{dem}*({demC}+{demD})*{demJ}/100', c.demo), '철거할 연면적 × (철거비 + 철거설계비) × 보정률');
   cost('분양 경비', 'sellA', F('{sale}*{sell}/100', c.sell), '분양수입 × 비율'); cost('부담금과 건물 취득세', 'chg', F('{chgMid}+{chgEnd}', c.chg), '아래 표의 합계');
@@ -127,13 +130,13 @@ export async function build(s) {
   cost('금융비용', 'fin', F('{finSum}', c.fin), '준공까지 이자와 대출 수수료');
   { const a = at(y); put(S3, a.A, '총사업비', { b: 1 }); put(S3, a.B, F('{base}+{fin}', c.cost), { fmt: W, key: 'cost', b: 1 }); y += 2; }
   if (c.parts) cost('조사·부대·공모비 합계', 'pmA', F('{svyA}+{auxA}+{intA}+{cmpA}', c.pm), '위 네 항목의 합계');
-  cost('공사비 합계', 'con', F('{conA}+{conB}', c.con), '요율을 곱하는 기준');
+  if (c.mix) cost('건축공사비 합계', 'bld', F('{conA}+{conB}', c.bld), '건축 설계비와 조사설계비의 기준'); cost('공사비 합계', 'con', F(c.mix ? `{bld}${c.civ ? '+{civ}' : ''}${c.exh ? '+{exh}' : ''}` : '{conA}+{conB}', c.con), c.mix ? '감리비와 시설부대비의 기준' : '요율을 곱하는 기준');
   if (!dev) cost('보조금', 'grantA', F(sh ? '{units}*{grant}' : '{base}*MIN(100,{grant})/100', c.grant), sh ? '세대수 × 단가' : '사업비 × 비율. 경제성에는 넣지 않음'); cost('조달할 사업비', 'need', F(sh ? 'MAX(0,{base}-{grantA})' : '{base}', c.need), '');
   y++; head(S3, y++, ['부담금', '금액(만원)', '적용(1/0)', '산식과 근거']);
   const N = '({gfa}+{bs}-{gfa0}-{bs0})', off = '({gfa1}+{bs1}+{gfa2}+{bs2})', M = 'IF({gfa1}+{bs1}>{gfa2}+{bs2},{chg.crowdMinS},{chg.crowdMinO})', un = '{chg.stdCrowd}/10000';
   const sew = `((${us.map(u => `({gfa${u}}+{bs${u}})*{sew${u}}`).join('+')})/1000)`, isCrowd = `AND(${off}>MAX({gfa0}+{bs0},{gfa3}+{bs3},{gfa4}+{bs4}),{tot}>=${M})`;
   const FX = {
-    build: ['({con}+{design}+{superv})*{tax.build}/100', pub ? '0' : '1'], sewer: [`${sew}*{chg.sewer}/10000`, `IF(${sew}>=10,1,0)`], water: ['{tot}*{chg.water}/10000', '1'],
+    build: ['({con}+{DSG}+{superv})*{tax.build}/100', pub ? '0' : '1'], sewer: [`${sew}*{chg.sewer}/10000`, `IF(${sew}>=10,1,0)`], water: ['{tot}*{chg.water}/10000', '1'],
     trans: ['{gfa0}*{chg.stdHouse}/10000*{chg.transR}/100*(1-{chg.transCut}/100)', 'IF({units}>=20,1,0)'], school: ['IF({sr}>0,{sale0}/({sr}/100),0)*{chg.schoolR}/100', `IF(AND({sm0}=1,${sh ? 'ROUND({units}*{hs0},0)' : '{units}'}>=300),1,0)`],
     crowd: [`IF(${isCrowd},IF({ug}+{chg.crowdFree}>${M},MAX(0,{tot}-{ug}-{chg.crowdFree})*{chg.crowdR},(${M}-{ug}-{chg.crowdFree})*{chg.crowdLo}+MAX(0,{tot}-${M})*{chg.crowdR})/100*${un},0)`, `IF(${isCrowd},1,0)`],
     art: [pub ? `({gfa}+{bs})*{chg.artP}/100*${un}` : `(({gfa0}+{bs0})*{chg.artH}+MIN(${N},20000)*{chg.artN}+MAX(0,${N}-20000)*{chg.artN2})/100*${un}`, 'IF({gfa}+{bs}>=10000,1,0)'], heat: ['{gfa}*{chg.heat}/10000', '0'], gas: ['{gfa}*{chg.gas}/10000', '0'], dev: ['0', '0'],
@@ -156,7 +159,7 @@ export async function build(s) {
     const c1 = (l, f, x) => put(S4, a[l], F(f, x ?? 0), { fmt: W });
     put(S4, a.A, t, { fmt: '0', al: 'center' });
     c1('B', `{sale}*(IF(${a.A}={Tp},${SALE_IN[0]},0)+IF(${b},${SALE_IN[1]}/{Tn},0)+IF(${a.A}={T0},${SALE_IN[2]},0))${q}`, z.saleIn); c1('C', `IF(${op},{egi}/4*${up},0)${q}`, z.rentIn); c1('D', sh ? `IF({H}>0,IF(${a.A}={T0},{depA},0)+IF(${op},{depK}*(${up}-IF(${a.A}>{T0}+1,${gw('grow', 2)},1)),0)-IF(${a.A}={Tc},{depC},0)-IF(${a.A}={T},{depK}*${up},0),0)${q}` : `IF({H}>0,IF(${a.A}={T0},{depA},0)-IF(${a.A}={T},{depA},0),0)`, z.depIn); c1('E', !dev ? `IF(${a.A}={T},{landEnd},0)${q}` : `IF(${a.A}={T},{value}*IF({H}>0,(1+{grow}/100)^INT({H}/{per}),1),0)`, z.exit);
-    c1('F', `(IF(${a.A}=0,{land}+{taxL},0)+IF(${a.A}<={Tp},{design}/({Tp}+1),0)+IF(${b},({con}+{superv}+{contA})/{Tn},0)+IF(${a.A}<={T0},({pmA}+{mgmt})/({T0}+1),0)+IF(${a.A}={Tp},{chgMid}${pub ? '+{demoA}' : ''},0)+IF(${a.A}={T0},{chgEnd},0))${q}+${a.B}*{sell}/100`, z.dev); c1('G', `IF(${op},({opexA}+{ptax}+{maintK}${sh ? `+IF(${a.A}<={Tc},{maintC},0)` : ''})/4*${upC},0)${q}`, z.rentOut);
+    c1('F', `(IF(${a.A}=0,{land}+{taxL},0)+IF(${a.A}<={Tp},{DSG}/({Tp}+1),0)+IF(${b},({con}+{superv}+{contA})/{Tn},0)+IF(${a.A}<={T0},({pmA}+{mgmt})/({T0}+1),0)+IF(${a.A}={Tp},{chgMid}${pub ? '+{demoA}' : ''},0)+IF(${a.A}={T0},{chgEnd},0))${q}+${a.B}*{sell}/100`, z.dev); c1('G', `IF(${op},({opexA}+{ptax}+{maintK}${sh ? `+IF(${a.A}<={Tc},{maintC},0)` : ''})/4*${upC},0)${q}`, z.rentOut);
     c1('H', `${a.B}+${a.C}+${a.E}+MAX(${a.D},0)${ext}`, z.inn); c1('I', `${a.F}+${a.G}+MAX(-${a.D},0)`, z.out); c1('J', `IF(${a.A}<={T},${pv('N')}*{rate}/400,0)`, z.int); c1('K', `IF(${a.A}={Tp},({need}-{own})*{fee}/100,0)`, z.fee); c1('L', `${a.H}-${a.I}`, z.net);
     if (sh) c1('R', `(IF(${b},{grantA}/{Tn},0)+IF(AND({H}>0,${a.A}={Tc}),{conv},0))${q}`, z.ext); if (pub) { c1('R', `IF(${op},{benA}/4*${up},0)`, z.bn); c1('S', `${a.L}-${a.R}`, (z.net ?? 0) - (z.bn ?? 0)); }
     const X = `(${a.I}+${a.J}+${a.K}-${a.H}${pub ? ext : ''})`, used = t ? `SUM(M$${a0}:M${i - 1})` : '0';
@@ -196,14 +199,14 @@ export async function build(s) {
     res(pub ? '운영수입' : '임대료', '', PV(g('C')), p.rent); if (pub) res('이용자 편익', '', PV(g('R')), p.ben); res('잔존가치', '', PV(g('E')), p.exit); res('합계', '', '{pvB}', c.pvB, W, '', 1);
     y++; sec('비용의 현재가치'); res('토지와 건설 사업비', '', PV(g('F')), p.land + p.dev, W, '이자 제외'); res('운영비', '', PV(g('G')), p.op); if (sh) res('보증금 돌려주기', '', PV(`(${g('D')}<0)*-${g('D')}`), p.back); res('합계', '', '{pvC}', c.pvC, W, '', 1);
   }
-  y++; sec('총사업비'); [['토지비와 취득세', '{land}+{taxL}', c.land + c.tax], ['공사비와 예비비', '{con}+{contA}', c.con + c.cont], ['설계비·감리비', '{design}+{superv}', c.design + c.superv], [pub ? '조사·부대·공모비, 철거비' : '사업관리·분양 경비', pub ? '{pmA}+{demoA}' : '{pmA}+{mgmt}+{sellA}', c.pm + c.mgmt + c.sell + c.demo], ['부담금과 건물 취득세', '{chg}', c.chg], ['금융비용', '{fin}', c.fin]].forEach(([n, f, x]) => res(n, '', f, x)); res('총사업비 합계', '', '{cost}', c.cost, W, '', 1);
+  y++; sec('총사업비'); [['토지비와 취득세', '{land}+{taxL}', c.land + c.tax], ['공사비와 예비비', '{con}+{contA}', c.con + c.cont], ['설계비·감리비', '{DSG}+{superv}', c.design + c.superv], [pub ? '조사·부대·공모비, 철거비' : '사업관리·분양 경비', pub ? '{pmA}+{demoA}' : '{pmA}+{mgmt}+{sellA}', c.pm + c.mgmt + c.sell + c.demo], ['부담금과 건물 취득세', '{chg}', c.chg], ['금융비용', '{fin}', c.fin]].forEach(([n, f, x]) => res(n, '', f, x)); res('총사업비 합계', '', '{cost}', c.cost, W, '', 1);
   y++; sec('규모'); [['대지면적(㎡)', '{area}', s.area], ['용적률(%)', '{far}', c.far], ['지상 연면적(㎡)', '{gfa}', c.gfa], ['지하 연면적(㎡)', '{bs}+{ug}', c.bs + c.ug], ['세대수', '{units}', c.units], ['주차 대수', '{cars}', c.cars]].forEach(([n, f, x]) => res(n, '', f, x));
   y++; sec('자금과 운영'); [[dev ? '순임대수익(NOI)' : '첫해 운영수지', '{noi}', c.noi], ...(pub ? [['연 이용객(명)', '{visits}', c.visits]] : []), ['자기자본', '{own}', c.own], ['최대 대출', `MAX(${g('N')})`, c.peak]].forEach(([n, f, x]) => res(n, '', f, x)); res('편익 현재가치', 'pvB', PV(g('H')), c.pvB); res('비용 현재가치', 'pvC', PV(g('I')), c.pvC);
   put(S0, `A${y}`, '표 길이 확인'); put(S0, `B${y}`, F(`IF({T}<=${rows - 1},"정상","기간이 표보다 깁니다")`, '정상')); put(S0, `C${y}`, '기간을 크게 늘리면 앱에서 다시 내보내세요');
 
   // 준공까지의 이자와 수수료
   const fin = `SUMIFS(${g('J')},${g('A')},"<="&{T0})+SUM(${g('K')})`;
-  const fill = f => f.replace(/\{([\w.]+)\}/g, (_, k) => { if (k === 'finSum') return fill(fin); if (!R[k] && ZERO.test(k)) return '0'; if (!R[k]) throw new Error('엑셀 산식에 없는 이름: ' + k); return R[k]; });
+  const fill = f => f.replaceAll('{DSG}', c.civ ? '({designB}+{designC})' : '{designB}').replace(/\{([\w.]+)\}/g, (_, k) => { if (k === 'finSum') return fill(fin); if (!R[k] && ZERO.test(k)) return '0'; if (!R[k]) throw new Error('엑셀 산식에 없는 이름: ' + k); return R[k]; });
   for (const [e, x] of late) e.value = { formula: fill(x.f), result: x.r };
   return wb.xlsx.writeBuffer();
 }
