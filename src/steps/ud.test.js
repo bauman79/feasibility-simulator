@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
 import { calc, solve, sum } from './engine.js';
 import { example, blank, clean, copy, setKind } from './model.js';
-import { LOT, balance, fitPark, howsOf, lotLegal, luSum, newLot, udLegal } from './ud.js';
-import { limits, sens, sheets, why, headline } from './tables.js';
+import { LOT, balance, fitPark, howsOf, lotLegal, luSum, newLot, repPlan, udLegal } from './ud.js';
+import { kpis, limits, sens, sheets, solveProp, why, headline } from './tables.js';
 import { build } from './exportXlsx.js';
 const near = (a, b, d = 1) => assert.ok(Math.abs(a - b) <= d, `${a} ≠ ${b}`), KS = ['dist', 'distG'], ex = (k = 'dist') => example({}, k), rule = (s, n) => udLegal(s, calc(s)).find(r => r.nm === n);
 
@@ -26,3 +26,13 @@ test('도시개발: 유형을 오가도 계산이 된다', () => { const s = bla
 test('도시개발: 어떤 용지와 처리 방식이든 계산이 된다', () => { for (const t in LOT) for (const h of howsOf({ t })) for (const n of [0, 3]) { const s = ex(); s.ud.lots = [{ ...newLot(t, 70, 1), how: h, ty: newLot(t, 70, 1).ty.slice(0, n) }]; const c = calc(s); for (const k of ['cost', 'npv', 'mg', 'gain1', 'gain2', 'real']) assert.ok(Number.isFinite(c[k]), t + h + k); } });
 test('도시개발: 엑셀은 산식으로 만들고 앱과 같은 값을 담는다', async () => { for (const k of KS) { const s = ex(k), c = calc(s), wb = new ExcelJS.Workbook(); await wb.xlsx.load(await build(s)); let n = 0; wb.eachSheet(w => w.eachRow(r => r.eachCell(x => { if (x.formula) { n++; assert.ok(!/undefined|NaN|\{/.test(x.formula), x.formula); } }))); assert.ok(n > 500); const w = wb.getWorksheet('결과표'); near(w.getCell(w.getColumn(1).values.indexOf('NPV'), 2).result, c.npv); } });
 test('도시개발: 용지가 없거나 모두 팔아도 엑셀이 된다', async () => { const a = ex(); a.ud.lots = []; const b = ex(); b.ud.lots.forEach(l => { l.how = 'sell'; }); for (const s of [a, b]) assert.ok((await build(s)).byteLength > 5000); });
+
+const reps = [() => {}, s => { s.ud.lots.forEach(l => { l.how = 'sell'; }); }, s => { s.ud.own = 30; s.ud.old = 8; }, s => { s.ud.lots[0].back = 100; s.ud.lots[3].back = 40; }, s => { s.ud.lots.forEach(l => { l.back = 95; }); }, s => { s.ud.lots.forEach(l => { l.back = 20; }); }, s => { s.land = 700; }, s => { s.ov.dev = 900; }, s => { s.ov.repM = 10; s.ud.lots[5].how = 'give'; }], RX = (k, g) => { const s = ex(k); s.ud.way = 'rep'; g?.(s); return s; };
+test('환지: 비용, 수입, 이익의 합계가 맞는다', () => { for (const k of KS) for (const g of reps) { const c = calc(RX(k, g)); near(sum(c.flow.map(x => x.out)), c.base); near(sum(c.flow.map(x => x.inn)), c.all); near(c.gain1 + c.gain2, c.gain); near(c.all - c.cost, c.gain); near(sum(c.flow.map(x => x.ecf)), c.gain); } });
+test('환지: 사업비만큼 체비지를 남기고 비례율 산식이 맞는다', () => { const c = calc(RX('dist')), r = c.rep; near(c.gain1, 0); near(r.setl, 0); near(r.C, c.D1 + c.fin1); near(r.prop, (r.V - r.C - r.lose) / r.O * 100, 1e-6); near(r.burden, r.C / (r.R + r.chebiV) * 100, 1e-6); near(r.O, 120000 * 100); assert.equal(c.land, 0); assert.equal(c.levy.val, 0); near(r.landB, (c.inf.sum * 1200 + r.chebiA) / 1200, 1e-6); near(calc(RX('dist', s => { s.ov.repM = 10; })).gain1, 0.1 * (() => { const q = calc(RX('dist', s => { s.ov.repM = 10; })); return q.D1 + q.fin1; })()); });
+test('환지: 많이 돌려주면 청산금을 받고, 적게 돌려주면 준다', () => { const a = calc(RX('dist', reps[4])), b = calc(RX('dist', reps[5])); assert.ok(a.setIn > 0 && a.setOut === 0 && b.setOut > 0 && b.setIn === 0); });
+test('환지: 규모와 인구는 매수 방식과 같고 체비지만큼만 짓는다', () => { const a = calc(ex()), b = calc(RX('dist')); assert.equal(a.units, b.units); near(b.con, sum(a.lots.map((x, i) => (x.b ? x.b.con * (1 - b.lots[i].back) : 0)))); });
+test('환지: 계획을 정한 뒤에는 조건이 바뀌어도 돌려줄 땅이 그대로다', () => { const s = RX('dist'), c = calc(s), d = calc(s, { price: 0.9 }); assert.deepEqual(c.rep.back, d.rep.back); assert.ok(d.gain1 < -1); });
+test('환지: 법정 기준의 예외와 부담률', () => { const s = RX('dist'); assert.equal(rule(s, '85㎡ 이하 주택용지'), undefined); assert.equal(rule(s, '임대주택용지').st, 'ok'); assert.equal(rule(s, '평균부담률').st, 'ok'); s.ov.dev = 200; assert.equal(rule(s, '평균부담률').st, 'may'); });
+test('환지: 한계값에서 비례율이 100%가 된다', () => { const s = RX('dist'); for (const [k, lo, hi] of [['price', 0.05, 6], ['land', 0.01, 20], ['dev', 0, 20]]) near(repPlan(s, { [k]: solveProp(s, k, 100, lo, hi) }).prop, 100, 0.01); });
+test('환지: 표와 문장, 엑셀에 깨진 값이 없다', async () => { for (const k of KS) for (const g of [...reps, s => { s.land = 0; }, s => { s.area = 0; }, s => { s.ud.lots = []; }, s => { s.ud.lots.forEach(l => { l.how = 'give'; }); }]) { const s = RX(k, g), c = calc(s), t = JSON.stringify([sheets(s, c), limits(s, c), sens(s, c), kpis(s, c), why(s, c), headline(s, c), udLegal(s, c)]); assert.ok(!/NaN|undefined|Infinity/.test(t), t.match(/.{40}(NaN|undefined|Infinity)/)?.[0]); assert.ok((await build(s)).byteLength > 5000); const y = clean(JSON.parse(JSON.stringify(s))); assert.deepEqual(y.ud, s.ud); } });

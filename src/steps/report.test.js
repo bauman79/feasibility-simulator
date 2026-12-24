@@ -34,3 +34,9 @@ test('경상가 NPV는 불변가와 같고 IRR만 높다', () => {
   assert.ok(y.irr > x.irr); assert.ok(Math.abs(x.npv - y.npv) / x.cost < 0.05, `${x.npv} ${y.npv}`);
 });
 test('광역교통부담금은 도시지역에서만 절반을 줄인다', () => { const s = example({}, 'apt'); assert.ok(transCut(s) > 0); s.zone = 'ag'; assert.equal(transCut(s), 0); });
+test('환지 방식의 보고서도 만든다', async () => {
+  for (const k of ['dist', 'distG']) for (const land of [100, 700, 0]) {
+    const s = example({}, k); s.ud.way = 'rep'; s.land = land; const d = await PDFDocument.load(await buildReport(s, [{ n: '매수', s: example({}, k) }], fonts)); assert.ok(d.getPageCount() <= 15);
+    assert.ok(!summary(s, calc(s)).some(t => /NaN|undefined|니다/.test(t)), summary(s, calc(s)).join('\n'));
+  }
+});

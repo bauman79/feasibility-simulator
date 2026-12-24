@@ -5,9 +5,9 @@ import fontkit from '@pdf-lib/fontkit';
 import { U, calc, val, stdOf, zoneOf, sum, yearly, solve, verdict, noIrr } from './engine.js';
 import { DEF, GROUPS, ST, CHECKED, groupsFor, getAt } from './model.js';
 import { HT, OWN, kindOf, modeOf } from './kinds.js';
-import { NOIS, CAPS, DRS, kpis, sens, limits, grid, isOver } from './tables.js';
+import { NOIS, CAPS, DRS, solveProp, kpis, sens, limits, grid, isOver } from './tables.js';
 import { f, eok, pct, floorNm } from './fmt.js';
-import { HOW, METRO, lotNm, lotLegal, udLegal } from './ud.js';
+import { HOW, METRO, WAY, heldOf, howNm, lotNm, lotLegal, udLegal } from './ud.js';
 
 const W = 595.28, H = 841.89, L = 56, R = W - 56, CW = R - L, TOP = H - 74, BOT = 62;
 const hex = h => rgb(...[1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255));
@@ -31,7 +31,18 @@ const NOUN = [['학교용지를 무상으로 공급합니다', '학교용지 무
 export const noun = t => NOUN.reduce((q, [a, b]) => q.replaceAll(a, b), t);
 
 // 조건을 문장으로 적은 요약. 앱의 설명과 같은 계산을 쓴다.
+function summaryRep(s, c) {
+  const r = c.rep, L = udLegal(s, c), nm = k => L.filter(q => q.st === k).map(q => q.nm).join(', '), o = [`구역 ${f(s.area)}㎡에 ${f(c.units)}세대(${f(c.pop)}명) 계획. 환지 방식으로 조성 후 땅값 ${eok(r.V)}원 중 사업비 ${eok(r.C)}원을 체비지로 충당.`], p = r.prop == null ? null : solveProp(s, 'price', 100, 0.05, 6);
+  if (r.prop == null) o.push('조성 전 땅값 미입력으로 비례율 산정 불가. 입력 후 재검토 필요.');
+  else o.push(`권리가액 ${eok(r.R)}원, 비례율 ${f(r.prop, 1)}%. ${r.prop >= 99.95 ? `토지소유자의 종전 가치 보전 가능.${p ? ` 조성 후 땅값 ${f((1 - p) * 100, 1)}% 하락까지 비례율 100% 유지.` : ''}` : `토지소유자의 종전 가치 감소로 동의 확보 곤란.${p ? ` 비례율 100% 도달에는 조성 후 땅값 ${f((p - 1) * 100, 1)}% 상승 필요.` : ''}`}`);
+  o.push(`평균부담률 ${f(r.burden, 1)}%, 평균 토지부담률 ${f(r.landB, 1)}%로 50% 기준 ${r.burden <= 50.05 && r.landB <= 50.05 ? '이내' : '초과, 토지소유자 동의 또는 지정권자 인정 필요'}. 체비지 ${f(r.chebiA)}㎡.`);
+  if (c.con) o.push(`체비지 직접 개발의 건축 이익 ${eok(c.gain2)}원.${c.md === 'ud' ? ` 총사업비 대비 이익률 ${pct(c.mg)}(목표 ${f(val(s, 'goal'))}%).` : ''}`);
+  if (Math.abs(r.setl) > r.R * 0.05) o.push(`청산금 ${eok(Math.abs(r.setl))}원 ${r.setl > 0 ? '징수' : '교부'} 필요. 환지 비율 조정 검토.`);
+  if (nm('bad')) o.push(`법정 기준 미달: ${nm('bad')}. 토지이용계획 또는 용지별 규모 조정 필요.`); if (nm('may')) o.push(`협의 또는 확인 필요: ${nm('may')}.`);
+  return o;
+}
 function summaryUd(s, c) {
+  if (c.rep) return summaryRep(s, c);
   const pri = c.md === 'ud', g = pri ? val(s, 'goal') : 0, o = s.land ? [] : ['토지 매입 단가 미입력으로 토지비를 제외한 결과이며, 단가 입력 후 재검토 필요.'], big = [['토지비', c.land + c.tax + c.comp], ['조성비', c.devC], ['건축공사비', c.con]].sort((a, b) => b[1] - a[1])[0], p = solve(s, 'price', g, 0.1, 6), l = s.land ? solve(s, 'land', g, 0, 6) : null, L = udLegal(s, c), nm = k => L.filter(r => r.st === k).map(r => r.nm).join(', '), w = '분양가와 용지 매각가';
   o.push(`구역 ${f(s.area)}㎡에 ${f(c.units)}세대(${f(c.pop)}명) 계획, 총사업비 ${eok(c.cost)}원, 수입 ${eok(c.all)}원으로 이익 ${eok(c.gain)}원 예상.`, `조성사업 이익 ${eok(c.gain1)}원, 건축사업 이익 ${eok(c.gain2)}원. 총사업비 중 ${big[0]} 비중이 ${f(big[1] / (c.cost || 1) * 100)}%로 가장 큼.`);
   if (verdict(s, c) === 'good') o.push(`${pri ? `목표 이익률 ${f(g)}%` : '기준(NPV 0 이상)'} 충족.${p ? ` ${w} ${f((1 - p) * 100, 1)}% 하락까지 기준 유지 가능.` : ''}`);
@@ -121,11 +132,11 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
 
   // ── 도시개발사업의 본문 ──
   function district() {
-    const A = s.area, i = c.inf, p1 = q => f(q, 1), nn = (x, u) => (x == null ? '-' : f(x, u === '%' ? 1 : 0) + u), ST1 = { ok: '충족', bad: { t: '미달', c: BAD }, may: '확인 필요', info: '필요량' };
+    const rp = c.rep, A = s.area, i = c.inf, p1 = q => f(q, 1), nn = (x, u) => (x == null ? '-' : f(x, u === '%' ? 1 : 0) + u), ST1 = { ok: '충족', bad: { t: '미달', c: BAD }, may: '확인 필요', info: '필요 사항' };
     h1('구역 개요와 토지이용계획', 290); h2('1) 구역 개요');
-    pairs([['구역 면적', f(A) + '㎡'], ['지역', METRO[s.ud.metro]], ['현재 용도지역', zoneOf(s).nm], ['토지 매입 단가', f(s.land) + '만원/㎡'], ['세대수', f(c.units) + '세대'], ['임대주택', f(c.rent) + '세대'], ['계획 인구', f(c.pop) + '명'], ['지상 연면적', f(c.gfa) + '㎡'], ['구역 지정·보상', f(c.pre * 3) + '개월'], ['조성공사', f(c.n1 * 3) + '개월'], c.n2 > 0 && ['건축공사', f(c.n2 * 3) + '개월'], ['전체 기간', f(c.T0 * 3) + '개월']]);
+    pairs([['구역 면적', f(A) + '㎡'], ['지역', METRO[s.ud.metro]], ['현재 용도지역', zoneOf(s).nm], ['토지 확보', WAY[s.ud.way].replace('사들이기', '매수').replace('환지로 돌려주기', '환지')], [rp ? '조성 전 땅값' : '토지 매입 단가', f(s.land) + '만원/㎡'], ['세대수', f(c.units) + '세대'], ['임대주택', f(c.rent) + '세대'], ['계획 인구', f(c.pop) + '명'], ['지상 연면적', f(c.gfa) + '㎡'], ['구역 지정·보상', f(c.pre * 3) + '개월'], ['조성공사', f(c.n1 * 3) + '개월'], c.n2 > 0 && ['건축공사', f(c.n2 * 3) + '개월'], ['전체 기간', f(c.T0 * 3) + '개월']]);
     h2('2) 토지이용계획', 230); const inf = [['도로', i.road], ['공원·녹지', i.park], ['노외주차장', i.pk], ['그 밖의 시설', i.etc]].filter(q => q[1] > 0);
-    table([['구분', 34], ['용도지역', 20], ['면적(㎡)', 18, 'r'], ['비율(%)', 12, 'r'], ['처리', 16, 'c']], [...c.lots.map(x => [lotNm(x.l), x.zone.nm, f(x.A), p1(x.l.r), HOW[x.how]]), { r: ['용지 소계', '', f(sum(c.lots.map(x => x.A))), p1(sum(c.lots.map(x => x.l.r))), ''], b: 1 }, ...inf.map(([n, q]) => [n, '-', f(A * q / 100), p1(q), '기반시설']), { r: ['합계', '', f(A * (i.sum + sum(c.lots.map(x => x.l.r))) / 100), p1(i.sum + sum(c.lots.map(x => x.l.r))), ''], b: 1 }]);
+    table([['구분', 34], ['용도지역', 18], ['면적(㎡)', 14, 'r'], ['비율(%)', 11, 'r'], ['처리', 23, 'c']], [...c.lots.map(x => [lotNm(x.l), x.zone.nm, f(x.A), p1(x.l.r), howNm(x)]), { r: ['용지 소계', '', f(sum(c.lots.map(x => x.A))), p1(sum(c.lots.map(x => x.l.r))), ''], b: 1 }, ...inf.map(([n, q]) => [n, '-', f(A * q / 100), p1(q), '기반시설']), { r: ['합계', '', f(A * (i.sum + sum(c.lots.map(x => x.l.r))) / 100), p1(i.sum + sum(c.lots.map(x => x.l.r))), ''], b: 1 }]);
     h2('3) 법정 기준 검토', 230); table([['항목', 19], ['계획', 15, 'r'], ['기준', 15, 'r'], ['판단', 12, 'c'], ['근거', 39]], udLegal(s, c).map(q => [q.nm, nn(q.plan, q.u), q.need ? nn(q.need, q.u) : '-', ST1[q.st], [q.tip, q.law].filter(Boolean).join(' / ') || '-']), { z: 8.2 });
 
     h1('용지별 규모'); h2('1) 용지별 건축 규모');
@@ -135,14 +146,21 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
     const other = c.lots.filter(x => sum(x.g.slice(1)) > 0); if (other.length) { h2(`${k++}) 비주거 용도`, 230); table([['용지', 28], ...U.slice(1).map(n => [n + '(㎡)', 18, 'r'])], other.map(x => [lotNm(x.l), ...x.g.slice(1).map(q => (q > 0 ? f(q) : '-'))])); }
     const lg = c.lots.flatMap(x => lotLegal(s, x).filter(q => !['용적률', '주차', '꼭 넣을 시설'].includes(q.nm) || q.st === 'bad').map(q => [lotNm(x.l), q.nm, nn(q.plan, q.u), q.need ? nn(q.need, q.u) : '-', ST1[q.st]])); if (lg.length) { h2(`${k++}) 용지별 법정 기준`, 230); table([['용지', 28], ['항목', 24], ['계획', 16, 'r'], ['기준', 16, 'r'], ['판단', 16, 'c']], lg); note('조경과 공개공지는 서울시 건축 조례, 주민공동시설은 주택건설기준 등에 관한 규정 기준.'); }
 
+    if (rp) {
+      const own = A * heldOf(s).rest; h1('환지계획'); h2('1) 비례율과 부담률');
+      table([['항목', 26], ['결과', 20, 'r'], ['산출 근거', 54]], [['조성 후 땅값 합계', eok(rp.V) + '원', '용지별 면적 × 조성 후 단가, 무상 공급 제외'], ['사업비', eok(rp.C) + '원', `조성비, 부담금, 조성 이자${v('repM') ? `, 시행 이윤 ${f(v('repM'), 1)}%` : ''}`], rp.lose > 0.5 && ['팔지 못할 체비지', eok(rp.lose) + '원', `매각률 ${f(v('sr'))}% 적용`], ['권리가액', eok(rp.R) + '원', '조성 후 땅값 − 사업비 − 팔지 못할 체비지'], ['조성 전 땅값', eok(rp.O) + '원', `${f(own)}㎡ × ${f(s.land)}만원/㎡`], { r: ['비례율', rp.prop == null ? '산정 불가' : p1(rp.prop) + '%', '권리가액 ÷ 조성 전 땅값(시행규칙 제26조)'], b: 1 }, { r: ['평균부담률', p1(rp.burden) + '%', '사업비 ÷ (권리가액 + 체비지 땅값), 50% 이하(시행규칙 제27조의2)'], b: 1 }, { r: ['평균 토지부담률', p1(rp.landB) + '%', '(공공시설용지 + 체비지) ÷ 구역 면적, 50% 이하(시행규칙 제29조)'], b: 1 }, Math.abs(rp.setl) > 1 && [rp.setl > 0 ? '청산금 징수' : '청산금 교부', eok(Math.abs(rp.setl)) + '원', '환지 땅값과 권리가액의 차이']]);
+      h2('2) 용지별 환지와 체비지', 230); table([['용지', 30], ['면적(㎡)', 15, 'r'], ['환지 비율', 13, 'r'], ['환지(㎡)', 15, 'r'], ['체비지(㎡)', 15, 'r'], ['단가(만원/㎡)', 16, 'r']], [...c.lots.map(x => [lotNm(x.l), f(x.A), x.how === 'give' ? '무상' : p1(x.back * 100) + '%', x.how === 'give' ? '-' : f(x.A - x.own), x.how === 'give' ? '-' : f(x.own), x.how === 'give' ? '-' : f(x.price)]), { r: ['합계', f(sum(c.lots.map(x => x.A))), '', f(rp.backA), f(rp.chebiA), ''], b: 1 }]);
+      if (own > 0) note(`조성 전 100㎡당 평균 ${f(rp.backA / own * 100, 1)}㎡ 환지. 평면환지 기준이며 입체환지, 필지별 환지, 토지소유자의 건축비와 세금은 미반영.`);
+    }
+
     h1('총사업비'); h2('1) 항목별 사업비'); unit(); const per = x => f(x / (c.cost || 1) * 100, 1) + '%', o2 = c.lots.filter(x => x.b), ds = sum(o2.map(x => x.b.design + x.b.superv)), pc = sum(o2.map(x => x.b.cont + x.b.pm));
-    table([['항목', 26], ['산출 근거', 42], ['금액', 18, 'r'], ['비율', 12, 'r']], [['토지비', `${f(A)}㎡ × ${f(s.land)}만원/㎡`, c.land], c.tax > 0 && ['토지 취득세', `토지비 × ${f(v('tax.land'), 1)}%`, c.tax], ['보상 부대비·이주대책', `토지비 × ${f(v('comp'), 1)}%`, c.comp], ['조성공사비', `${f(A)}㎡ × ${f(v('dev'), 1)}만원/㎡`, c.devC], ['조사·설계·관리', `조성공사비 × ${f(v('soft'), 1)}%`, c.soft], ['조성 예비비', `조성공사비 × ${f(v('cont'), 1)}%`, c.cont1], c.extra > 0 && ['구역 밖 시설 등', '직접 입력', c.extra], c.con > 0 && ['건축공사비', '용지별 연면적 × 용도별 단가', c.con], ds > 0 && ['건축 설계·감리', '용지별 공사비 구간 요율', ds], pc > 0 && ['건축 예비비·사업관리', `공사비 × ${f(v('cont') + v('pm'), 1)}%`, pc], c.sell > 0 && ['분양 경비', `분양수입 × ${f(v('sell'), 1)}%`, c.sell], ['부담금과 건물 취득세', '아래 2) 참조', c.chg], ['금융비용', `금리 ${f(v('rate'), 2)}%, 자기자본 ${f(v('eq'))}%`, c.fin]].filter(Boolean).map(q => [q[0], q[1], mil(q[2]), per(q[2])]).concat([{ r: ['합계', `조성원가 ${f(c.real)}만원/㎡`, mil(c.cost), '100.0%'], b: 1 }]));
+    table([['항목', 26], ['산출 근거', 42], ['금액', 18, 'r'], ['비율', 12, 'r']], [rp ? c.land > 0 && ['사들이는 땅', `${f(A * heldOf(s).own)}㎡ × ${f(s.land)}만원/㎡`, c.land] : ['토지비', `${f(A)}㎡ × ${f(s.land)}만원/㎡`, c.land], c.tax > 0 && ['토지 취득세', `토지비 × ${f(v('tax.land'), 1)}%`, c.tax], [rp ? '지장물 보상·이주대책' : '보상 부대비·이주대책', `${rp ? '땅값' : '토지비'} × ${f(v('comp'), 1)}%`, c.comp], ['조성공사비', `${f(A)}㎡ × ${f(v('dev'), 1)}만원/㎡`, c.devC], ['조사·설계·관리', `조성공사비 × ${f(v('soft'), 1)}%`, c.soft], ['조성 예비비', `조성공사비 × ${f(v('cont'), 1)}%`, c.cont1], c.extra > 0 && ['구역 밖 시설 등', '직접 입력', c.extra], c.con > 0 && ['건축공사비', '용지별 연면적 × 용도별 단가', c.con], ds > 0 && ['건축 설계·감리', '용지별 공사비 구간 요율', ds], pc > 0 && ['건축 예비비·사업관리', `공사비 × ${f(v('cont') + v('pm'), 1)}%`, pc], c.sell > 0 && ['분양 경비', `분양수입 × ${f(v('sell'), 1)}%`, c.sell], ['부담금과 건물 취득세', '아래 2) 참조', c.chg], c.setOut > 0.5 && ['청산금 교부', '환지계획 참조', c.setOut], ['금융비용', `금리 ${f(v('rate'), 2)}%, 자기자본 ${f(v('eq'))}%`, c.fin]].filter(Boolean).map(q => [q[0], q[1], mil(q[2]), per(q[2])]).concat([{ r: ['합계', `조성원가 ${f(c.real)}만원/㎡`, mil(c.cost), '100.0%'], b: 1 }]));
     note('부가가치세, 법인세 제외.');
     h2('2) 부담금 검토'); unit(); table([['항목', 25], ['판단', 13, 'c'], ['사유', 40], ['금액', 14, 'r']], c.charges.map(x => [x.nm, x.on ? '반영' : x.st === 'may' ? '확인 필요' : '제외', noun(x.why), x.on ? mil(x.val) : '-']).concat([{ r: ['합계', '', '', mil(c.chg)], b: 1 }]));
 
     h1('용지별 사업성'); h2('1) 용지별 수입과 이익'); unit();
-    table([['용지', 24], ['처리', 12, 'c'], ['용지 단가', 13, 'r'], ['매각·땅값', 13, 'r'], ['분양·임대', 13, 'r'], ['조성 이익', 13, 'r'], ['건축 이익', 13, 'r'], ['합계', 13, 'r']], [...c.lots.map(x => [lotNm(x.l), HOW[x.how], x.how === 'give' ? '무상' : f(x.price), x.how === 'give' ? '-' : mil(x.landIn + x.move), x.b ? mil(x.in2) : '-', red(mil(x.gain1), x.gain1), x.b ? red(mil(x.gain2), x.gain2) : '-', red(mil(x.gain), x.gain)]), { r: ['합계', '', '', mil(c.landIn + c.move), mil(c.sale + c.value), red(mil(c.gain1), c.gain1), red(mil(c.gain2), c.gain2), red(mil(c.gain), c.gain)], b: 1 }], { z: 8.2 });
-    note(`용지 단가는 만원/㎡. 조성 이익은 용지 수입에서 조성원가(${f(c.real)}만원/㎡)를 뺀 값, 건축 이익은 분양·임대 수입에서 건축비와 땅값을 뺀 값. 직접 개발용지의 땅값 ${eok(c.move)}원은 합계에서 상쇄.`);
+    table([['용지', 24], [rp ? '체비지' : '처리', 12, 'c'], ['용지 단가', 13, 'r'], ['매각·땅값', 13, 'r'], ['분양·임대', 13, 'r'], ['조성 이익', 13, 'r'], ['건축 이익', 13, 'r'], ['합계', 13, 'r']], [...c.lots.map(x => [lotNm(x.l), rp && x.back > 0.9995 ? '전부 환지' : rp ? { sell: '매각', build: '직접 개발', give: '무상 공급' }[x.how] : HOW[x.how], x.how === 'give' ? '무상' : f(x.price), x.how === 'give' ? '-' : mil(x.landIn + x.move), x.b ? mil(x.in2) : '-', red(mil(x.gain1), x.gain1), x.b ? red(mil(x.gain2), x.gain2) : '-', red(mil(x.gain), x.gain)]), { r: ['합계', '', '', mil(c.landIn + c.move), mil(c.sale + c.value), red(mil(c.gain1), c.gain1), red(mil(c.gain2), c.gain2), red(mil(c.gain), c.gain)], b: 1 }], { z: 8.2 });
+    note(rp ? `용지 단가는 만원/㎡. 토지소유자에게 돌려주는 땅을 뺀 체비지의 수입과 이익. 사업비만큼 체비지를 남기므로 조성 이익은 0에 가까움. 건축 이익은 분양·임대 수입에서 건축비와 땅값을 뺀 값.` : `용지 단가는 만원/㎡. 조성 이익은 용지 수입에서 조성원가(${f(c.real)}만원/㎡)를 뺀 값, 건축 이익은 분양·임대 수입에서 건축비와 땅값을 뺀 값. 직접 개발용지의 땅값 ${eok(c.move)}원은 합계에서 상쇄.`);
     const bl = c.lots.filter(x => x.b); if (bl.length) { h2('2) 적용 단가', 230); table([['용지', 30], ['구분', 30], ['전용면적(㎡)', 20, 'r'], ['단가(만원/㎡)', 20, 'r']], bl.flatMap(x => { const l = x.l, r = []; const own = x.ex[0] * (1 - x.rs); if (own > 0.5) r.push(['주택 분양', own, f(l.sp[0] ?? v('sp.0'))]); if (x.rs > 0) r.push(['임대주택 인수', x.ex[0] * x.rs, f(l.spR ?? v('spR'))]); for (const u of [1, 2, 3]) if (x.g[u] > 0) r.push([`${U[u]} ${l.sm[u] ? '분양' : '임대(월)'}${u === 1 ? ', 1층' : ''}`, x.ex[u], l.sm[u] ? f(l.sp[u] ?? v('sp.' + u)) : f(l.rp[u] ?? v('rp.' + u), 2)]); return r.map((q, j) => [j ? '' : lotNm(l), q[0], f(q[1]), q[2]]); })); }
   }
 
@@ -166,15 +184,15 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
 
   // ── 1. 검토 결과 ──
   page(); h1('검토 결과');
-  const vd = verdict(s, c), word = WORD[md][vd];
+  const vd = verdict(s, c), word = (c.rep ? W_UD : WORD[md])[vd];
   h2('1) 종합 판정', 120);
-  { const h = 52; rect(L, y - h, CW, h, vd === 'good' ? HOT : FILL); if (vd === 'hard') rect(L, y - h, 4, h, BAD); text(word, L + 16, y - 33, 20, { b: 1, c: vd === 'hard' ? BAD : INK }); text(dev ? `판정 기준: 이익률 ${f(v('goal'))}% 이상, NPV 0 이상` : `판정 기준: NPV 0 이상(B/C 1 이상), 할인율 ${f(v('dr'), 1)}%${c.infl ? `(물가 포함 ${f(c.drN, 2)}%)` : ''}${ud ? '' : `, 운영 ${f(c.H)}년`}`, R - 14, y - 30, 9, { al: 'r', c: MUT }); y -= h + 8; }
+  { const h = 52; rect(L, y - h, CW, h, vd === 'good' ? HOT : FILL); if (vd === 'hard') rect(L, y - h, 4, h, BAD); text(word, L + 16, y - 33, 20, { b: 1, c: vd === 'hard' ? BAD : INK }); text(c.rep ? `판정 기준: 비례율 100% 이상, 평균부담률 50% 이하, ${md === 'ud' && c.con > 0 ? `이익률 ${f(v('goal'))}% 이상` : '수지 0 이상'}` : dev ? `판정 기준: 이익률 ${f(v('goal'))}% 이상, NPV 0 이상` : `판정 기준: NPV 0 이상(B/C 1 이상), 할인율 ${f(v('dr'), 1)}%${c.infl ? `(물가 포함 ${f(c.drN, 2)}%)` : ''}${ud ? '' : `, 운영 ${f(c.H)}년`}`, R - 14, y - 30, 9, { al: 'r', c: MUT }); y -= h + 8; }
   { const a = kpis(s, c), cw = CW / 3; a.forEach(([n, t, x], i) => { const x0 = L + (i % 3) * cw, y0 = y - Math.floor(i / 3) * 44; text(n, x0, y0 - 12, 8.5, { c: MUT }); text(t, x0, y0 - 31, 15, { b: 1, c: x < 0 ? BAD : INK }); }); y -= 88; rule(y); y -= 6; }
   h2('2) 검토 요지'); summary(s, c).forEach(t => para(t));
   h2(`3) 비용과 ${B} 구성`, 215);
   {
-    const p = c.pvp, cost = p ? [['토지비', p.land], ['건설 사업비', p.dev], [pub ? '운영비' : '수선유지·운영비', p.op], ['보증금 반환', p.back]] : ud ? [['토지비', c.land + c.tax + c.comp], ['조성비', c.devC + c.soft + c.cont1 + c.extra], ['건축비', c.cost2 - c.chg2], ['부담금 등', c.chg], ['금융비용', c.fin]] : [['토지비', c.land + c.tax], ['공사비', c.con], ['설계·감리·관리', c.design + c.superv + c.cont + c.pm + c.sell], ['부담금 등', c.chg], ['금융비용', c.fin]];
-    const rev = p ? [['분양수입', p.sale], [pub ? '운영수입' : '임대료', p.rent], ['보증금', p.dep], ['이용자 편익', p.ben], ['분양전환', p.cv], ['보조금', p.gr], ['잔존가치', p.exit]] : ud ? [['용지 매각', c.landIn], ['분양', c.sale], ['임대 자산가치', c.value]] : [...U.map((n, u) => [n + ' 분양', c.saleU[u]]), ['임대 자산가치', c.value]];
+    const p = c.pvp, cost = p ? [['토지비', p.land], ['건설 사업비', p.dev], [pub ? '운영비' : '수선유지·운영비', p.op], ['보증금 반환', p.back]] : ud ? [[c.rep ? '보상·매입비' : '토지비', c.land + c.tax + c.comp], ['조성비', c.devC + c.soft + c.cont1 + c.extra], ['건축비', c.cost2 - c.chg2], ['부담금 등', c.chg], ['청산금 교부', c.setOut], ['금융비용', c.fin]] : [['토지비', c.land + c.tax], ['공사비', c.con], ['설계·감리·관리', c.design + c.superv + c.cont + c.pm + c.sell], ['부담금 등', c.chg], ['금융비용', c.fin]];
+    const rev = p ? [['분양수입', p.sale], [pub ? '운영수입' : '임대료', p.rent], ['보증금', p.dep], ['이용자 편익', p.ben], ['분양전환', p.cv], ['보조금', p.gr], ['잔존가치', p.exit]] : ud ? [[c.rep ? '체비지 매각' : '용지 매각', c.landIn], ['분양', c.sale], ['임대 자산가치', c.value], ['청산금 징수', c.setIn]] : [...U.map((n, u) => [n + ' 분양', c.saleU[u]]), ['임대 자산가치', c.value]];
     const T1 = sum(cost.map(x => x[1])), T2 = sum(rev.map(x => x[1])), mx = Math.max(T1, T2, 1), tone = [P3, P2, P1, P3, P2, P1, P2];
     [['비용', cost, T1], [B, rev, T2]].forEach(([n, a, t]) => {
       text(n, L, y - 13, 9.5, { b: 1 }); text(eok(t) + '원', L, y - 26, 9); let x = L + 62; const full = CW - 62, y0 = y - 30;
@@ -245,9 +263,9 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
   h1('사업성 분석'); h2('1) 분석 지표');
   const irr = (x, w) => (x == null ? { t: noIrr(c, w), c: BAD } : pct(x)), P = x => (x ? '충족' : { t: '미달', c: BAD });
   table([['지표', 34], ['결과', 24, 'r'], ['판단 기준', 26, 'c'], ['판단', 16, 'c']], [
-    ...(dev ? [['이익', red(eok(c.profit) + '원', c.profit), '0 이상', P(c.profit >= 0)], ['이익률(총사업비 대비)', red(pct(c.mg), c.mg), `${f(v('goal'))}% 이상`, P(c.mg >= v('goal'))]] : ud ? [['이익(이자 포함 합계)', red(eok(c.gain) + '원', c.gain), '참고', '-']] : []),
-    ['순현재가치(NPV)', red(eok(c.npv) + '원', c.npv), '0 이상', P(c.npv >= 0)], [sh || ud ? '수익성지수(B/C)' : '비용편익비(B/C)', red(f(c.bc, 2), c.bc - 1), '1.00 이상', P(c.bc >= 1)],
-    [`${pub ? '경제적 ' : ''}내부수익률(IRR, 연)`, irr(c.irr), `할인율 ${f(c.drN, c.infl ? 2 : 1)}% 이상`, P(c.irr != null && c.irr >= c.drN)],
+    ...(c.rep ? [['비례율', c.rep.prop == null ? '산정 불가' : red(f(c.rep.prop, 1) + '%', c.rep.prop - 99.95), '100% 이상', P(c.rep.prop >= 99.95)], ['평균부담률', f(c.rep.burden, 1) + '%', '50% 이하', P(c.rep.burden <= 50.05)], ['시행자 수지', red(eok(Math.abs(c.gain) < 1 ? 0 : c.gain) + '원', Math.abs(c.gain) < 1 ? 0 : c.gain), '0 이상', P(c.gain >= -0.005 * c.cost)], md === 'ud' && c.con > 0 && ['이익률(총사업비 대비)', red(pct(c.mg), c.mg), `${f(v('goal'))}% 이상`, P(c.mg >= v('goal'))]].filter(Boolean) : dev ? [['이익', red(eok(c.profit) + '원', c.profit), '0 이상', P(c.profit >= 0)], ['이익률(총사업비 대비)', red(pct(c.mg), c.mg), `${f(v('goal'))}% 이상`, P(c.mg >= v('goal'))]] : ud ? [['이익(이자 포함 합계)', red(eok(c.gain) + '원', c.gain), '참고', '-']] : []),
+    ['순현재가치(NPV)', red(eok(c.npv) + '원', c.npv), c.rep ? '참고' : '0 이상', c.rep ? '-' : P(c.npv >= 0)], [sh || ud ? '수익성지수(B/C)' : '비용편익비(B/C)', red(f(c.bc, 2), c.bc - 1), c.rep ? '참고' : '1.00 이상', c.rep ? '-' : P(c.bc >= 1)],
+    [`${pub ? '경제적 ' : ''}내부수익률(IRR, 연)`, irr(c.irr), c.rep ? '참고' : `할인율 ${f(c.drN, c.infl ? 2 : 1)}% 이상`, c.rep ? '-' : P(c.irr != null && c.irr >= c.drN)],
     pub ? ['재무 NPV(편익 제외)', red(eok(c.npvF) + '원', c.npvF), '참고', '-'] : ['자기자본 수익률(연)', irr(c.eirr, 'ecf'), '참고', '-'],
     ['투자금 회수 시점', c.payback == null ? { t: '분석 기간 내 회수 못 함', c: BAD } : `착수 후 ${f(c.payback, 1)}년`, '참고', '-']]);
   note(c.H ? `준공 후 ${f(c.H)}년 ${dev ? '운영한 뒤 매각하는' : '운영하는'} 현금흐름 기준.${pub ? '' : ' 이자를 빼지 않은 사업 전체 기준이며 자기자본 수익률에만 이자 반영.'}` : ud ? '구역 지정부터 건축 준공까지의 현금흐름 기준. 직접 개발용지의 땅값은 조성사업과 건축사업 사이에서 상쇄. 이자는 자기자본 수익률에만 반영.' : '준공 때 정산하는 현금흐름 기준.');
@@ -269,16 +287,16 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
 
   // ── 6. 위험 검토 ──
   h1('위험 검토'); h2('1) 한계값');
-  table([['다른 조건이 같을 때', 34], ['현재', 22, 'r'], [dev ? '손익분기' : 'NPV 0', 22, 'r'], ...(dev ? [[`목표 ${f(v('goal'))}%`, 22, 'r']] : [])], limits(s, c).map(([n, now, r]) => [n, now, ...r]));
-  h2(`2) 여건이 나빠질 때의 ${dev ? '이익' : 'NPV'}`, 190);
+  table([['다른 조건이 같을 때', 34], ['현재', 22, 'r'], [c.rep ? '비례율 100%' : dev ? '손익분기' : 'NPV 0', 22, 'r'], ...(dev && !c.rep ? [[`목표 ${f(v('goal'))}%`, 22, 'r']] : [])], limits(s, c).map(([n, now, r]) => [n, now, ...r]));
+  h2(`2) ${c.rep ? '환지계획 확정 뒤 여건이 나빠질 때의 시행자 수지' : `여건이 나빠질 때의 ${dev ? '이익' : 'NPV'}`}`, 190);
   { const a = [['현재', c.profit], ...sens(s, c)], mn = Math.min(0, ...a.map(q => q[1])), mx = Math.max(0, ...a.map(q => q[1])), x0 = L + 130, w = CW - 130 - 62, X = q => x0 + (q - mn) / (mx - mn || 1) * w; a.forEach(([n, q], i) => { text(n, L, y - 12, 9); rect(Math.min(X(0), X(q)), y - 15, Math.abs(X(q) - X(0)), 12, i ? (q < 0 ? BAD : P2) : HOT, i ? {} : { borderColor: INK, borderWidth: 0.4 }); text(eok(q), R, y - 12, 9, { al: 'r', b: 1, c: q < 0 ? BAD : INK }); y -= 20; }); pg.drawLine({ start: { x: X(0), y: y + a.length * 20 }, end: { x: X(0), y }, thickness: 1, color: INK }); y -= 8; }
   if (dev && c.noi > 0) { h2('3) NOI와 환원율에 따른 임대 자산가치'); unit('(단위: 억원)'); table([['NOI', 22], ...CAPS.map(x => [`${f(v('cap') + x, 1)}%`, 15.6, 'r'])], NOIS.map(n => { const r = calc(s, { noi: n }); return [n === 1 ? '현재' : `${n > 1 ? '+' : '−'}${f(Math.abs(n - 1) * 100)}%`, ...CAPS.map(x => ({ t: v('cap') + x > 0 ? f(r.noi / (v('cap') + x) * 100 / 1e4, 1) : '-', fill: n === 1 && !x ? HOT : null }))]; })); }
-  if (!dev) { h2(`3) ${pub ? '이용객과 할인율에 따른 B/C' : ud ? '분양가·매각가와 할인율에 따른 NPV' : '시세·임대료와 할인율에 따른 NPV'}`); if (!pub) unit('(단위: 억원)'); table([[pub ? '이용객' : ud ? '분양가·매각가' : '시세·임대료', 22], ...DRS.map(x => [`할인율 ${f(Math.max(0, v('dr') + x), 1)}%`, 15.6, 'r'])], grid(s).map(([n, a]) => [n === 1 ? '현재' : `${n > 1 ? '+' : '−'}${f(Math.abs(n - 1) * 100)}%`, ...a.map((q, i) => ({ t: pub ? f(q.bc, 2) : f(q.npv / 1e4, 1), c: q.npv < 0 ? BAD : INK, fill: n === 1 && i === 2 ? HOT : null }))])); }
+  if (!dev && !c.rep) { h2(`3) ${pub ? '이용객과 할인율에 따른 B/C' : ud ? '분양가·매각가와 할인율에 따른 NPV' : '시세·임대료와 할인율에 따른 NPV'}`); if (!pub) unit('(단위: 억원)'); table([[pub ? '이용객' : ud ? '분양가·매각가' : '시세·임대료', 22], ...DRS.map(x => [`할인율 ${f(Math.max(0, v('dr') + x), 1)}%`, 15.6, 'r'])], grid(s).map(([n, a]) => [n === 1 ? '현재' : `${n > 1 ? '+' : '−'}${f(Math.abs(n - 1) * 100)}%`, ...a.map((q, i) => ({ t: pub ? f(q.bc, 2) : f(q.npv / 1e4, 1), c: q.npv < 0 ? BAD : INK, fill: n === 1 && i === 2 ? HOT : null }))])); }
 
   // ── 7. 대안 비교 ──
   if (alts.length) {
     h1('대안 비교'); const A = [{ n: '현재 안', s }, ...alts], Q = A.map((a, i) => (i ? calc(a.s) : c)), row = (n, fn) => [n, ...Q.map((q, i) => fn(q, A[i].s))];
-    table([['구분', 22], ...A.map(a => [a.n, 78 / A.length, 'r'])], [row('사업 유형', (_, x) => kindOf(x).nm), row('용도지역', (_, x) => zoneOf(x).nm), row('지상 연면적', q => f(q.gfa) + '㎡'), row('총사업비', q => eok(q.cost) + '원'), A.some(a => ['dev', 'ud'].includes(modeOf(a.s))) && row('이익률', q => (['dev', 'ud'].includes(q.md) ? red(pct(q.mg), q.mg) : '-')), row('B/C', q => red(f(q.bc, 2), q.bc - 1)), row('NPV', q => red(eok(q.npv) + '원', q.npv)), row('IRR(연)', q => (q.irr == null ? noIrr(q) : pct(q.irr))), row('최대 대출', q => eok(q.peak) + '원'), { r: row('판정', (q, x) => WORD[q.md][verdict(x, q)]), b: 1 }]);
+    table([['구분', 22], ...A.map(a => [a.n, 78 / A.length, 'r'])], [row('사업 유형', (_, x) => kindOf(x).nm), row('용도지역', (_, x) => zoneOf(x).nm), row('지상 연면적', q => f(q.gfa) + '㎡'), row('총사업비', q => eok(q.cost) + '원'), A.some(a => ['dev', 'ud'].includes(modeOf(a.s))) && row('이익률', q => (['dev', 'ud'].includes(q.md) ? red(pct(q.mg), q.mg) : '-')), Q.some(q => q.rep) && row('비례율', q => (q.rep?.prop != null ? red(f(q.rep.prop, 1) + '%', q.rep.prop - 99.95) : '-')), row('B/C', q => red(f(q.bc, 2), q.bc - 1)), row('NPV', q => red(eok(q.npv) + '원', q.npv)), row('IRR(연)', q => (q.irr == null ? noIrr(q) : pct(q.irr))), row('최대 대출', q => eok(q.peak) + '원'), { r: row('판정', (q, x) => (q.rep ? W_UD : WORD[q.md])[verdict(x, q)]), b: 1 }]);
   }
 
   // ── 적용 기준 ──
@@ -290,7 +308,7 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
   if (reg0.length) para(`${reg0.join(', ')}: 지역과 연도별 고시 단가 확인 필요.`);
   if (chk.length) para(`${chk.join(', ')}: 원문을 확인하지 못한 기준값으로, 확정 전 근거 확인 필요.`);
   if (pub) para('이용객, 이용자 편익, 운영비: 수요조사와 유사시설 실적으로 보완 필요.');
-  if (ud) { const n = udLegal(s, c).filter(r => ['bad', 'may'].includes(r.st)).map(r => `${r.nm}${r.tip ? `(${r.tip})` : ''}`); if (n.length) para(`법정 기준: ${n.join(', ')}.`); para('조성비 단가, 용지 매각가, 분양가: 설계 견적과 감정평가로 보완 필요.'); para('전면 매수 방식 기준으로 환지 방식은 미반영. 지방자치단체 조례와 지정권자 협의 결과 반영 필요.'); }
+  if (ud) { const n = udLegal(s, c).filter(r => ['bad', 'may'].includes(r.st)).map(r => `${r.nm}${r.tip ? `(${r.tip})` : ''}`); if (n.length) para(`법정 기준: ${n.join(', ')}.`); para('조성비 단가, 용지 매각가, 분양가: 설계 견적과 감정평가로 보완 필요.'); para(c.rep ? '평면환지 기준의 개략 계획으로 조성 전·후 땅값은 감정평가와 토지평가협의회 심의로 확정 필요. 체비지 취득세, 토지소유자의 세금과 건축비 미반영. 지방자치단체 조례와 지정권자 협의 결과 반영 필요.' : '전면 매수 방식 기준. 지방자치단체 조례와 지정권자 협의 결과 반영 필요.'); }
   if (sh) para('SH 관리비율, 기금 조건, 임대료 상승률: 해당 연도 내부 기준 확인 필요.');
   para('용도지역별 허용 용도, 높이, 일조, 지구단위계획 등 건축 제한 별도 검토 필요.');
   if (s.ex) para('본 보고서는 예시 값으로 작성되어 실제 대지 조건 반영 필요.');

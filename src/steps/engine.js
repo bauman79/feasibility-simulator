@@ -155,7 +155,7 @@ export function calc(s, m = {}) {
 // 분기 현금흐름의 연 환산 내부수익률(%). 넣은 돈을 끝까지 회수하지 못하면 null.
 // 0 이상에서만 찾는다. 음수 구간에는 보증금 반환 때문에 뜻 없는 해가 하나 더 생길 수 있다.
 export function irrY(cf) {
-  if (!cf.some(x => x < -1e-9) || sum(cf) < 0) return null;
+  if (!cf.some(x => x < -1e-9) || sum(cf) < -0.5) return null;
   const f = r => cf.reduce((a, x, t) => a + x / (1 + r) ** t, 0);
   let lo = 0, hi = 1;
   if (f(hi) > 0) return null;
@@ -171,7 +171,9 @@ export function solve(s, k, goal, lo, hi) {
   return (lo + hi) / 2;
 }
 // 민간은 이익률, 공공은 현재가치로 판정한다. 공공에서 B/C 0.9 이상 1 미만이면 보완 검토로 본다.
-export const verdict = (s, c) => !['dev', 'ud'].includes(c.md) ? (c.npv >= 0 && c.pvC > 0 ? 'good' : c.bc >= 0.9 ? 'maybe' : 'hard') : c.mg < 0 ? 'hard' : c.mg >= val(s, 'goal') && c.npv >= 0 ? 'good' : 'maybe';
+// 환지는 비례율, 평균부담률, 시행자의 수지로 판정한다. 직접 짓는 땅이 있는 민간은 목표 이익률도 본다.
+const verdictRep = (s, c) => { const r = c.rep, short = c.gain < -0.005 * c.cost; return r.prop == null || r.prop < 90 || c.gain < -0.1 * c.cost ? 'hard' : r.prop >= 99.95 && r.burden <= 50.05 && !short && (c.md === 'udp' || !c.con || c.mg >= val(s, 'goal')) ? 'good' : 'maybe'; };
+export const verdict = (s, c) => c.rep ? verdictRep(s, c) : !['dev', 'ud'].includes(c.md) ? (c.npv >= 0 && c.pvC > 0 ? 'good' : c.bc >= 0.9 ? 'maybe' : 'hard') : c.mg < 0 ? 'hard' : c.mg >= val(s, 'goal') && c.npv >= 0 ? 'good' : 'maybe';
 // 분기 현금흐름을 해마다 묶는다.
 export const yearly = c => { const o = []; for (const x of c.flow) { const y = Math.floor(x.t / 4), a = o[y] ||= { y, inn: 0, out: 0, net: 0 }; a.inn += x.inn; a.out += x.out; a.net += x.net; } let k = 0; for (const a of o) a.cum = k += a.net; return o; };
 // IRR이 없을 때 화면에 적을 말. net: 사업 전체, ecf: 자기자본
