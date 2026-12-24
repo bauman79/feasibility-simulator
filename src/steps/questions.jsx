@@ -9,7 +9,6 @@ import { NumIn, Field, Chips } from './ui.jsx';
 import { UD_STEPS, udQs } from './udQuestions.jsx';
 import { Basis } from './Basis.jsx';
 import { CI, ciOf, whenOf } from './levy.js';
-import { IXI } from './prices.js';
 import { ymNm } from './price.js';
 import { isUd } from './ud.js';
 
@@ -60,12 +59,11 @@ function FloorPrice({ s, c, up, end }) {
 }
 // 오래된 부담금 단가를 물가에 맞출지 고른다
 function Index({ s, c, up }) {
-  const cur = ciOf(s), x = s.std.ix, dist = !!s.ud, sum0 = k => f(calc({ ...s, ci: k }).chg), on = k => (cur === k ? 'cur' : ''), old = x.ym < DEF.ix.ym;
+  const cur = ciOf(s), x = s.std.ix, dist = !!s.ud, sum0 = k => f(calc({ ...s, ci: k }).chg), on = k => (cur === k ? 'cur' : ''), old = x.ym < DEF.ix.ym || x.q < DEF.ix.q;
   const rate = k => (dist ? `표준개발비 ${x[k].dev}배` : modeOf(s) === 'pub' ? `${x[k].etc}배` : `표준건축비 ${x[k].house}배`);
   return <div className="bs"><div className="lb">부담금 단가</div><Chips list={Object.entries(CI)} cur={cur} on={v => up(d => { d.ci = v; })} />
-    <div className="scroll"><table className="px"><thead><tr><th>만원</th><th>고시값</th><th>생산자물가</th><th>GDP 디플레이터</th></tr></thead><tbody><tr><th>부담금 합계</th>{['own', 'ppi', 'gdp'].map(k => <td key={k} className={on(k)}>{sum0(k)}</td>)}</tr></tbody></table></div>
-    <p className="note">{cur === 'own' ? '지금 내는 금액은 고시값입니다. 연동은 새 고시가 나왔을 때의 금액을 어림합니다.' : `${whenOf(s)}까지 오른 만큼 ${rate(cur)}로 셈합니다. 실제 부과액은 그때의 고시값입니다.`} 올해 고시된 하수도 단가와 과밀부담금 표준건축비, 직접 넣은 금액은 그대로 둡니다.</p>
-    {cur === 'gdp' && <p className="note"><B>주의: </B>GDP 디플레이터는 반도체 수출가격이 올라 1년 새 {IXI.gY}% 뛰었습니다. 부담금은 생산자물가에 가깝게 움직이니 큰 쪽의 값으로만 보세요.</p>}
+    <div className="scroll"><table className="px"><thead><tr><th>만원</th><th>고시값</th><th>생산자물가</th><th>건설투자</th></tr></thead><tbody><tr><th>부담금 합계</th>{['own', 'ppi', 'cid'].map(k => <td key={k} className={on(k)}>{sum0(k)}</td>)}</tr></tbody></table></div>
+    <p className="note">{cur === 'own' ? '지금 내는 금액은 고시값입니다. 연동은 새 고시가 나왔을 때의 금액을 어림합니다.' : `${whenOf(s)}까지 오른 만큼 ${rate(cur)}로 셈합니다. 실제 부과액은 그때의 고시값입니다.`} 올해 고시된 하수도 단가와 과밀부담금 표준건축비, 직접 넣은 금액은 그대로 둡니다. 건설투자 디플레이터는 GDP 디플레이터 가운데 공사비에 맞는 항목입니다.</p>
     {old && <p className="note"><button type="button" className="lk" onClick={() => up(d => { d.std.ix = copy(DEF.ix); })}>{ymNm(DEF.ix.ym)} 최신 물가로 바꾸기</button></p>}{!c.chg && <p className="note">지금은 부담금이 없습니다.</p>}</div>;
 }
 function Charges({ s, c, up, end }) {

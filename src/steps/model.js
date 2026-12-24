@@ -1,9 +1,9 @@
 // 기준값과 프로젝트의 모양. 기준은 여기 한 곳에만 두고, 사용자가 고친 값만 따로 저장한다.
 import { KIND, FAC, kindOf } from './kinds.js';
 import { newUd, cleanUd } from './ud.js';
-import { PX, PXI, IX, IXI } from './prices.js';
-import { CS, TNM, ymNm, suFor } from './price.js';
-import { CI, qNm } from './levy.js';
+import { PX, PXI, IX } from './prices.js';
+import { CS, TNM, ymNm, qNm, suFor } from './price.js';
+import { CI } from './levy.js';
 import { SEOUL } from './seoul.js';
 const LAW = 'https://www.law.go.kr/';
 export const CHECKED = '2026-12-24';
@@ -144,11 +144,11 @@ GROUPS.push(
 const UD = ['ud', 'udp'], WORK = { src: '도시개발업무지침(국토교통부훈령 제1992호, 2026. 10. 1. 시행)', url: LAW + '행정규칙/도시개발업무지침' }, HOUSING = LAW + '법령/주택건설기준등에관한규정';
 for (const g of GROUPS) if (['용적률·건폐율', '용적률·건폐율 (관리·농림)', '법정 주차', '설계비 요율 (제2종)', '감리비 요율 (제2종)', '취득세', '과밀부담금', '학교용지부담금', '미술작품', '상하수도·난방·가스', '면적'].includes(g.t)) g.m = [...g.m, ...UD];
 {
-  const pp = { m: ['pub', 'dev', ...UD], st: 'ok' }, it = (p, a, i) => a.map(k => [`px.${p}.${k}`, TNM[k][i], '만원/㎡']), when = ` 건설공사비지수(비주거용건물)로 ${ymNm(PX.ym)} 물가에 맞췄고 부가가치세가 들어 있습니다.`;
+  const pp = { m: ['pub', 'dev', ...UD], st: 'ok' }, it = (p, a, i) => a.map(k => [`px.${p}.${k}`, TNM[k][i], '만원/㎡']), when = ' 부가가치세가 들어 있습니다.';
   GROUPS.push(
-    { t: '공사비 단가: 조달청 실적', ...pp, src: `조달청 공사비정보광장(${PXI.from}~${PXI.to}년 공고)`, url: 'https://pcae.g2b.go.kr:8044/pbs/psa/psa0070/index.do', note: `조달청이 발주한 신축 공사를 연면적으로 나눈 단가의 평균입니다. 공공청사 ${PXI.n.gov}건, 전시시설 ${PXI.n.expo}건, 도서관 ${PXI.n.lib}건, 체육시설 ${PXI.n.gym}건입니다. 관급자재비가 들어 있고, 공동주택과 상가는 자료가 없습니다.` + when, items: it('pps', ['gov', 'expo', 'lib', 'gym'], 0) },
-    { t: '공사비 단가: 서울시 가이드라인', ...pp, src: `서울시 ${PXI.ed}년 공공건축물 건립 공사비 책정 가이드라인`, url: GUIDE.url, note: `공공건축은 용도와 연면적 구간별 신축 단가에 보정률을 곱하고, 민간과 도시개발은 공공업무사무소 평균을 씁니다. ${ymNm(PXI.base)} 물가의 원문 값을` + when + ' 지열시스템 의무 대상이면 5.7%를 더하세요.', items: [['px.adj', '물가 보정률', '%'], ...it('seoul', ['gov'], 1)] });
-  GROUPS.push({ t: '부담금 물가 연동', m: ['dev', 'sh', 'pub', ...UD], st: 'ok', src: '한국은행 경제통계시스템', url: 'https://ecos.bok.or.kr/', note: `부담금 질문에서 연동을 고르면 단가에 곱하는 배율입니다. 생산자물가는 ${ymNm(IX.ym)}, GDP 디플레이터는 ${qNm(IX.q)}까지입니다. 법은 표준개발비를 생산자물가상승률 등을 고려해 고시하도록 정합니다. GDP 디플레이터는 수출가격까지 담아 1년 새 ${IXI.gY}% 올랐으니 부담금에 쓰면 크게 나옵니다.`, items: [['house', '표준건축비'], ['dev', '표준개발비'], ['etc', '상수도·난방·가스']].flatMap(([k, n]) => [[`ix.ppi.${k}`, `${n}, 생산자물가`, '배'], [`ix.gdp.${k}`, `${n}, GDP 디플레이터`, '배']]) });
+    { t: '공사비 단가: 조달청 실적', ...pp, src: `조달청 공사비정보광장(${PXI.from}~${PXI.to}년 공고)`, url: 'https://pcae.g2b.go.kr:8044/pbs/psa/psa0070/index.do', note: `조달청이 발주한 신축 공사를 연면적으로 나눈 단가의 평균입니다. 공공청사 ${PXI.n.gov}건, 전시시설 ${PXI.n.expo}건, 도서관 ${PXI.n.lib}건, 체육시설 ${PXI.n.gym}건입니다. 관급자재비가 들어 있고, 공동주택과 상가는 자료가 없습니다. 건설공사비지수(비주거용건물)로 ${ymNm(PX.ym)} 물가에 맞췄습니다.` + when, items: it('pps', ['gov', 'expo', 'lib', 'gym'], 0) },
+    { t: '공사비 단가: 서울시 가이드라인', ...pp, src: `서울시 ${PXI.ed}년 공공건축물 건립 공사비 책정 가이드라인`, url: GUIDE.url, note: `공공건축은 용도와 연면적 구간별 신축 단가에 보정률을 곱하고, 민간과 도시개발은 공공업무사무소 평균에 곱합니다. 보정률은 한국은행 건설투자 디플레이터(GDP 디플레이터의 건설투자 항목)로 ${qNm(PX.q)} ${PXI.cid[1]} ÷ ${PXI.ed}년 ${PXI.cid[0]}입니다.` + when + ' 지열시스템 의무 대상이면 5.7%를 더하세요.', items: [['px.adj', '물가 보정률', '%'], ...it('seoul', ['gov'], 1)] });
+  GROUPS.push({ t: '부담금 물가 연동', m: ['dev', 'sh', 'pub', ...UD], st: 'ok', src: '한국은행 경제통계시스템', url: 'https://ecos.bok.or.kr/', note: `부담금 질문에서 연동을 고르면 단가에 곱하는 배율입니다. 생산자물가는 ${ymNm(IX.ym)}, 건설투자 디플레이터는 ${qNm(IX.q)}까지입니다. 법은 표준개발비를 생산자물가상승률 등을 고려해 고시하도록 정합니다. GDP 디플레이터 총지수는 수출가격까지 담아 크게 흔들리므로 건설투자 항목을 씁니다.`, items: [['house', '표준건축비'], ['dev', '표준개발비'], ['etc', '상수도·난방·가스']].flatMap(([k, n]) => [[`ix.ppi.${k}`, `${n}, 생산자물가`, '배'], [`ix.cid.${k}`, `${n}, 건설투자 디플레이터`, '배']]) });
 }
 GROUPS.push(
   { t: '환지 방식', m: UD, st: 'ok', src: '도시개발법 제4조·제34조, 시행규칙 제26조·제27조의2·제29조', url: LAW + '법령/도시개발법시행규칙', note: '비례율, 평균부담률, 평균 토지부담률의 산식과 50% 한도를 원문에서 확인했습니다. 환지 방식은 85㎡ 이하 주택용지 비율을 적용하지 않고, 임대주택용지는 30만㎡ 미만이거나 수용인구 5,000명 이하이면 의무가 없습니다(도시개발업무지침). 체비지 취득세는 2028년까지 75% 줄여 주지만(지방세특례제한법 제74조) 금액은 넣지 않았으니 필요하면 구역 밖 시설 등에 더하세요.', items: [['ud.repM', '시행 이윤', '사업비 %']] },
@@ -199,12 +199,13 @@ const flat = o => Object.fromEntries(Object.entries(o && typeof o === 'object' ?
 export function clean(x) {
   if (!x || typeof x !== 'object' || !Array.isArray(x.w) || !Array.isArray(x.sm)) return null;
   const b = blank(), std = merge(DEF, x.std);
+  if (x.std?.px && !x.std.px.q) std.px.q = 0;               // 건설공사비지수로 보정하던 저장본은 그 값을 그대로 둔다
   return {
     ...b, kind: Object.hasOwn(KIND, x.kind) ? x.kind : x.kind === '' ? '' : 'mix', nm: String(x.nm ?? '').slice(0, 60), area: num(x.area), land: num(x.land), zone: Object.hasOwn(DEF.zones, x.zone) ? x.zone : b.zone, far: Number.isFinite(x.far) ? num(x.far) : null,
     w: nums(x.w, b.w), sm: x.sm.slice(0, 5).map(v => (v ? 1 : 0)).concat(0, 0, 0, 0, 0).slice(0, 5),
     ht: nums(x.ht, b.ht), real: x.real ? 1 : 0,
     fl: Array.isArray(x.fl) ? x.fl.slice(0, 200).map(r => ({ f: Math.max(-10, Math.min(120, Math.round(r?.f) || 1)), u: [0, 1, 2, 3, 4].includes(r?.u) ? r.u : 0, g: num(r?.g) })) : null,
-    fp: flat(x.fp), ov: flat(x.ov), cs: Object.hasOwn(CS, x.cs) ? x.cs : 'own', su: Object.hasOwn(SEOUL, x.su) ? x.su : null, sb: Number.isInteger(x.sb) && x.sb >= 0 && x.sb <= (SEOUL[x.su]?.[1].length ?? -1) ? x.sb : null, sadj: Number.isFinite(x.sadj) && x.sadj > 0 ? num(x.sadj) : null, ci: Object.hasOwn(CI, x.ci) ? x.ci : 'own', ex: !!x.ex, std, ud: hasUd(x.kind) ? cleanUd(x.ud, DEF.zones, KIND[x.kind].own) : null,
+    fp: flat(x.fp), ov: flat(x.ov), cs: Object.hasOwn(CS, x.cs) ? x.cs : 'own', su: Object.hasOwn(SEOUL, x.su) ? x.su : null, sb: Number.isInteger(x.sb) && x.sb >= 0 && x.sb <= (SEOUL[x.su]?.[1].length ?? -1) ? x.sb : null, sadj: Number.isFinite(x.sadj) && x.sadj > 0 ? num(x.sadj) : null, ci: x.ci === 'gdp' ? 'cid' : Object.hasOwn(CI, x.ci) ? x.ci : 'own', ex: !!x.ex, std, ud: hasUd(x.kind) ? cleanUd(x.ud, DEF.zones, KIND[x.kind].own) : null,
     ch: Object.fromEntries(Object.entries(x.ch && typeof x.ch === 'object' ? x.ch : {}).map(([k, v]) => [k, { ...(typeof v?.on === 'boolean' ? { on: v.on } : {}), ...(Number.isFinite(v?.amt) ? { amt: num(v.amt) } : {}) }])),
   };
 }

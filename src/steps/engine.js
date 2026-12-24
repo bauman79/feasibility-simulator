@@ -18,6 +18,7 @@ export const designTable = s => (kindOf(s).hard ? s.std.design3 : s.std.design);
 export const shares = s => { const t = sum(s.ht); return t > 0 ? s.ht.map(x => x / t) : [1, 0, 0, 0]; };
 export const LIM = { hold: 60, mon: 240 };               // 표가 끝없이 길어지지 않게 두는 한도(년, 개월)
 
+export const vatOf = s => (modeOf(s) === 'pub' ? 1.1 : 1);
 // 공사비(만원)가 요율표 구간 사이면 직선보간한다.
 export function feeRate(table, cost) {
   const x = cost / 1e4;                                  // 억원
@@ -89,7 +90,8 @@ export function calc(s, m = {}) {
   // 사업비
   const land = s.area * s.land * L, tax = land * v('tax.land') / 100;
   const conU = gfaU.map((x, u) => x * v(`cu.${u}`) * K), conB = (ug + bs) * v('cb') * K, con = sum(conU) + conB;
-  const designR = s.ov.designR ?? feeRate(designTable(s).map(r => [r[0], r[1 + v('grade')]]), con), supervR = s.ov.supervR ?? feeRate(supervTable(s), con);
+  // 공공건축 단가에는 부가가치세가 들어 있으니 요율은 뺀 금액의 구간에서 찾는다. 요율을 곱한 대가에는 부가가치세가 다시 들어간다
+  const net = con / vatOf(s), designR = s.ov.designR ?? feeRate(designTable(s).map(r => [r[0], r[1 + v('grade')]]), net), supervR = s.ov.supervR ?? feeRate(supervTable(s), net);
   const design = con * designR / 100, superv = con * supervR / 100, pm = con * v('pm') / 100, mgmt = sh ? (land + con + design + superv) * (v('mg') + v('ms') + v('ml')) / 100 : 0;
   const cont = (md === 'dev' ? con : land + con + design + superv + pm + mgmt) * v('cont') / 100;
   const sr = Math.max(0, Math.min(100, m.sr ?? v('sr'))) / 100;

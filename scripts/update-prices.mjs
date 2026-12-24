@@ -31,26 +31,27 @@ for (const [k, code] of Object.entries(TYPES)) {
   const a = stat.filter(x => x.cciNo01.startsWith(code) && +x.bssYear >= from && x.unitCnstcstSum > 0);
   n[k] = sum(a.map(x => x.cnstwkNum)); pps[k] = r1(sum(a.map(x => x.unitCnstcstSum * last / avg(+x.bssYear))) / n[k] / 1e4);
 }
-const seoul = Object.fromEntries(Object.entries(AVG.v).map(([k, v]) => [k, r1(v * last / idx[AVG.ym])]));
-const all = [...Object.values(pps), ...Object.values(seoul)];
-if (!all.every(x => x > 100 && x < 2000) || !Object.values(n).every(x => x > 0)) throw new Error('읽은 값이 이상해 파일을 고치지 않았습니다: ' + JSON.stringify({ pps, n, seoul }));
 
-// 한국은행 경제통계시스템: 생산자물가지수 총지수(월)와 GDP 디플레이터(분기). 공개 시험용 키는 한 번에 10개까지 준다
+// 한국은행 경제통계시스템: 생산자물가지수 총지수(월)와 GDP 디플레이터의 건설투자 항목(분기). 공개 시험용 키는 한 번에 10개까지 준다
 const ecos = (stat, cyc, a, b, item) => { const d = JSON.parse(curl(`https://ecos.bok.or.kr/api/StatisticSearch/sample/json/kr/1/10/${stat}/${cyc}/${a}/${b}/${item}`)), l = d.StatisticSearch?.row; if (!l?.length) throw new Error(`한국은행 ${stat} ${a}~${b} 값을 읽지 못했습니다: ${JSON.stringify(d).slice(0, 200)}`); return l.map(x => [x.TIME, +x.DATA_VALUE]); };
 const back = (y, m, k) => { const i = y * 12 + m - 1 - k; return `${Math.floor(i / 12)}${String(i % 12 + 1).padStart(2, '0')}`; }, mon = new Date().getMonth() + 1, qOf = v => `${String(v).slice(0, 4)}Q${Math.ceil(+String(v).slice(4) / 3)}`;
-const ppi = (c, a, b = a) => ecos('404Y014', c, a, b, '*AA'), gdp = (c, a, b = a) => ecos('200Y112', c, a, b, '10601'), pN = ppi('M', back(now, mon, 9), back(now, mon, 0)).at(-1), gN = gdp('Q', `${now - 1}Q1`, `${now}Q4`).at(-1);
+const ppi = (c, a, b = a) => ecos('404Y014', c, a, b, '*AA'), cid = (c, a, b = a) => ecos('200Y112', c, a, b, '1020111'), pN = ppi('M', back(now, mon, 9), back(now, mon, 0)).at(-1), gN = cid('Q', `${now - 1}Q1`, `${now}Q4`).at(-1);
 const ratio = (get, cyc, end, per) => Object.fromEntries(Object.entries(LEVY).map(([k, v]) => [k, Math.round(end / (v > 9999 ? get(cyc, per(v)) : get('A', v))[0][1] * 1000) / 1000]));
-const ix = { ym: +pN[0], q: +gN[0].replace('Q', ''), ppi: ratio(ppi, 'M', pN[1], String), gdp: ratio(gdp, 'Q', gN[1], qOf) }, gY = Math.round((gN[1] / gdp('Q', `${+gN[0].slice(0, 4) - 1}${gN[0].slice(4)}`)[0][1] - 1) * 1000) / 10;
-if (![...Object.values(ix.ppi), ...Object.values(ix.gdp)].every(x => x > 0.7 && x < 2)) throw new Error('물가 배율이 이상해 파일을 고치지 않았습니다: ' + JSON.stringify(ix));
+const ix = { ym: +pN[0], q: +gN[0].replace('Q', ''), ppi: ratio(ppi, 'M', pN[1], String), cid: ratio(cid, 'Q', gN[1], qOf) };
+if (![...Object.values(ix.ppi), ...Object.values(ix.cid)].every(x => x > 0.7 && x < 2)) throw new Error('물가 배율이 이상해 파일을 고치지 않았습니다: ' + JSON.stringify(ix));
 
-const px = { ym, adj: r1(last / idx[AVG.ym] * 100), pps, seoul }, at = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
-writeFileSync(new URL('../src/steps/prices.js', import.meta.url), `// npm run prices가 쓰는 파일. 손으로 고치지 않는다. 단위 만원/㎡, 부가가치세 포함, ${ym}의 물가
+// 서울시 단가의 보정률: 가장 최근 분기 ÷ 책자가 나온 해의 연간 건설투자 디플레이터. 한국은행 보도자료처럼 소수 첫째 자리 지수로 나눈다
+const cidN = r1(gN[1]), cid0 = r1(cid('A', AVG.ed)[0][1]), adj = Math.round(cidN / cid0 * 1e7) / 1e5, seoul = Object.fromEntries(Object.entries(AVG.v).map(([k, v]) => [k, r1(v * adj / 100)]));
+if (![...Object.values(pps), ...Object.values(seoul)].every(x => x > 100 && x < 2000) || !Object.values(n).every(x => x > 0)) throw new Error('읽은 값이 이상해 파일을 고치지 않았습니다: ' + JSON.stringify({ pps, n, seoul }));
+const px = { ym, q: ix.q, adj, pps, seoul }, at = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
+writeFileSync(new URL('../src/steps/prices.js', import.meta.url), `// npm run prices가 쓰는 파일. 손으로 고치지 않는다. 단위 만원/㎡, 부가가치세 포함
+// ym: 조달청 단가의 물가 기준 달(건설공사비지수), q: 서울시 단가의 물가 기준 분기(건설투자 디플레이터)
 // adj: 서울시 책자의 물가를 지금으로 바꾸는 보정률(%)
 export const PX = ${JSON.stringify(px)};
-// n: 조달청 공사 건수, from~to: 공고 연도, ed·base: 서울시 책자의 판과 물가 기준, idx: 비주거용건물 건설공사비지수
-export const PXI = ${JSON.stringify({ at, from, to: now, n, ed: AVG.ed, base: AVG.ym, raw: AVG.v, idx: [idx[AVG.ym], last] })};
-// 부담금 단가의 물가 배율(고시한 때 → 지금). ppi: 생산자물가지수, gdp: GDP 디플레이터. ym·q: 마지막 달과 분기, gY: 디플레이터의 전년 같은 분기 대비 상승률(%)
+// n: 조달청 공사 건수, from~to: 공고 연도, ed·base: 서울시 책자의 판과 물가 기준, cid: 건설투자 디플레이터(책자가 나온 해의 연간, 최근 분기)
+export const PXI = ${JSON.stringify({ at, from, to: now, n, ed: AVG.ed, base: AVG.ym, raw: AVG.v, cid: [cid0, cidN] })};
+// 부담금 단가의 물가 배율(고시한 때 → 지금). ppi: 생산자물가지수, cid: 건설투자 디플레이터. ym·q: 마지막 달과 분기
 export const IX = ${JSON.stringify(ix)};
-export const IXI = ${JSON.stringify({ base: LEVY, gY })};
+export const IXI = ${JSON.stringify({ base: LEVY })};
 `);
-console.log({ at, ym, 지수: last, 조달청: pps, 건수: n, 서울시: seoul, 부담금배율: ix, 디플레이터상승률: gY });
+console.log({ at, ym, 지수: last, 조달청: pps, 건수: n, 서울시: seoul, 부담금배율: ix, 보정률: adj });

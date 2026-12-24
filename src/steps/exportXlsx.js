@@ -1,7 +1,7 @@
 import { ciNote } from './levy.js';
 import { csNote } from './price.js';
 import ExcelJS from 'exceljs';
-import { U, calc, val, zoneOf, farOf, parkPer, supervTable, designTable, transCut, sum, SALE_IN, LIM } from './engine.js';
+import { U, calc, val, zoneOf, farOf, parkPer, supervTable, designTable, vatOf, transCut, sum, SALE_IN, LIM } from './engine.js';
 import { HT, OWN, kindOf } from './kinds.js';
 import { floorNm } from './fmt.js';
 import { isUd } from './ud.js';
@@ -68,7 +68,7 @@ export async function build(s) {
   dt.forEach((x, i) => { put(S1, `F${t0 + i}`, x[0], { fmt: '#,##0.#', in: 1 }); put(S1, `G${t0 + i}`, x[1 + v('grade')], { fmt: '0.00', in: 1 }); });
   st.forEach((x, i) => { put(S1, `H${t0 + i}`, x[0], { fmt: '#,##0.#', in: 1 }); put(S1, `I${t0 + i}`, x[1], { fmt: '0.00', in: 1 }); });
   put(S1, `F${t0 + dt.length}`, `${dt === s.std.design ? '제2종' : '제3종'}, 설계도서 ${['기본', '중급', '상급'][v('grade')]}`, { line: false }); put(S1, `H${t0 + st.length}`, dev ? '비상주 감리' : '전면 책임감리', { line: false });
-  const fee = (X, Y, n) => { const t1 = t0 + n - 1, q = "'입력·기준'!", T = l => `${q}$${l}$${t0}:$${l}$${t1}`, x = '({con}/10000)', m = `MATCH(${x},${T(X)},1)`, g = (l, d) => `INDEX(${T(l)},${m}${d})`; return `IF(${x}<=${q}$${X}$${t0},${q}$${Y}$${t0},IF(${x}>=${q}$${X}$${t1},${q}$${Y}$${t1},${g(Y, '')}+(${g(Y, '+1')}-${g(Y, '')})*(${x}-${g(X, '')})/(${g(X, '+1')}-${g(X, '')})))`; };
+  const fee = (X, Y, n) => { const t1 = t0 + n - 1, q = "'입력·기준'!", T = l => `${q}$${l}$${t0}:$${l}$${t1}`, x = `({con}/${vatOf(s) * 1e4})`, m = `MATCH(${x},${T(X)},1)`, g = (l, d) => `INDEX(${T(l)},${m}${d})`; return `IF(${x}<=${q}$${X}$${t0},${q}$${Y}$${t0},IF(${x}>=${q}$${X}$${t1},${q}$${Y}$${t1},${g(Y, '')}+(${g(Y, '+1')}-${g(Y, '')})*(${x}-${g(X, '')})/(${g(X, '+1')}-${g(X, '')})))`; };
 
   // ── 면적·수입 ──
   title(S2, '면적과 수입', s.fl ? '층별로 직접 넣은 면적입니다.' : '연면적은 대지면적, 용적률, 용도 비율로 계산하고 층마다 나눕니다.');
@@ -109,7 +109,7 @@ export async function build(s) {
   const c0 = y;
   cost('토지비', 'land', F('{area}*{landP}', c.land), '대지면적 × 단가'); cost('토지 취득세', 'taxL', F('{land}*{tax.land}/100', c.tax), '토지비 × 세율');
   cost('지상 공사비', 'conA', F(us.map(u => `{gfa${u}}*{cu${u}}`).join('+'), c.con - c.conB), '용도별 연면적 × 단가'); cost('지하 공사비', 'conB', F('({ug}+{bs})*{cb}', c.conB), '지하 면적 × 단가');
-  cost('설계비', 'design', F('{con}*{designR}/100', c.design), '공사비 × 대가요율(직선보간)', ['designR', s.ov.designR ?? F(fee('F', 'G', dt.length), c.designR)]); cost('감리비', 'superv', F('{con}*{supervR}/100', c.superv), '공사비 × 대가요율(직선보간)', ['supervR', s.ov.supervR ?? F(fee('H', 'I', st.length), c.supervR)]);
+  cost('설계비', 'design', F('{con}*{designR}/100', c.design), dev || sh ? '공사비 × 대가요율(직선보간)' : '공사비 × 대가요율(부가세 뺀 공사비 구간, 직선보간)', ['designR', s.ov.designR ?? F(fee('F', 'G', dt.length), c.designR)]); cost('감리비', 'superv', F('{con}*{supervR}/100', c.superv), dev || sh ? '공사비 × 대가요율(직선보간)' : '공사비 × 대가요율(부가세 뺀 공사비 구간, 직선보간)', ['supervR', s.ov.supervR ?? F(fee('H', 'I', st.length), c.supervR)]);
   if (sh) cost('일반관리·판매·인건비', 'mgmt', F('({land}+{con}+{design}+{superv})*({mg}+{ms}+{ml})/100', c.mgmt), '토지, 공사, 설계, 감리의 합계 × 비율'); cost('예비비', 'contA', F(dev ? '{con}*{cont}/100' : '({land}+{con}+{design}+{superv}+{pmA}+{mgmt})*{cont}/100', c.cont), dev ? '공사비 × 비율' : '위 비용의 합계 × 비율'); cost('사업관리·부대비', 'pmA', F('{con}*{pm}/100', c.pm), '공사비 × 비율'); cost('분양 경비', 'sellA', F('{sale}*{sell}/100', c.sell), '분양수입 × 비율'); cost('부담금과 건물 취득세', 'chg', F('{chgMid}+{chgEnd}', c.chg), '아래 표의 합계');
   { const a = at(y); put(S3, a.A, '금융비용 전 사업비', { b: 1 }); put(S3, a.B, F(`SUM(B${c0}:B${y - 1})`, c.base), { fmt: W, key: 'base', b: 1 }); y++; }
   cost('금융비용', 'fin', F('{finSum}', c.fin), '준공까지 이자와 대출 수수료');

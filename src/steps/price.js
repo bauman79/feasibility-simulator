@@ -15,7 +15,7 @@ export const bandNm = (b, i) => (b[i][0] ? `${i ? g(b[i - 1][0]) + '~' : ''}${g(
 export function seoulOf(s) {
   if (modeOf(s) !== 'pub' || !SEOUL[s.su]) return null;
   const [nm, b, avg] = SEOUL[s.su], A = sizeOf(s), auto = b.findIndex(x => !x[0] || A < x[0]), i = s.sb ?? auto, all = i >= b.length, raw = all ? avg : b[i][1], adj = s.sadj ?? s.std.px.adj;
-  return { nm, b, auto, all, raw, adj, size: all ? '평균' : bandNm(b, i), v: Math.round(raw * adj) / 100 };
+  return { nm, b, auto, all, raw, adj, size: all ? '평균' : bandNm(b, i), v: Math.round(raw * adj * 100) / 1e4 };
 }
 export const TNM = { gov: ['공공청사', '공공업무사무소'], expo: ['전시시설', '전시·박물관'], lib: ['도서관', '도서관'], gym: ['체육시설', '체육관'], cult: ['', '문화예술회관'] };
 // 용도 u에 견줄 수 있는 두 단가. 없으면 null
@@ -30,10 +30,13 @@ export function csPrice(s, k) {
   const c = csOf(s); if (c === 'own' || !(k.startsWith('cu.') || k === 'cb')) return undefined;
   return k === 'cb' ? (modeOf(s) === 'pub' ? pairOf(s, 4)[c] : undefined) : pairOf(s, +k.slice(3))?.[c];
 }
+export const qNm = q => `${Math.floor(q / 10)}년 ${q % 10}분기`;
+// 서울시 단가를 어느 물가로 맞췄는지. q가 없으면 예전에 건설공사비지수로 맞춘 저장본
+export const adjNm = s => (s.std.px.q ? `건설투자 디플레이터 ${qNm(s.std.px.q)}` : `건설공사비지수 ${ymNm(s.std.px.ym)}`);
 export const ymNm = ym => `${Math.floor(ym / 100)}년 ${ym % 100}월`;
 // 보고서와 엑셀에 적는 출처. 쓰지 않으면 null
 export function csNote(s, us) {
   const c = csOf(s), a = us.map(u => [u, pairOf(s, u)]).filter(x => x[1]); if (c === 'own' || !a.length) return null;
   const p = a[0][1], P = `조달청 공사비정보광장 ${p.nm[0]} ${p.n}건(${PXI.from}~${PXI.to}년 공고)`, S = `서울시 ${PXI.ed}년 공사비 가이드라인 ${p.nm[1]}${p.q && !p.q.all ? `(${p.q.size})` : ''}`;
-  return `${{ pps: P + ' 평균', seoul: S + (p.q && !p.q.all ? '' : ' 평균'), avg: `${P}과 ${S}의 평균` }[c]}, ${p.q && c === 'seoul' ? `원문 ${p.q.raw}만원/㎡ × 보정 ${p.q.adj}%` : `${ymNm(s.std.px.ym)} 물가 환산`}${a.some(([u]) => s.ov['cu.' + u] != null) ? ', 사업 조건에 맞춰 단가 조정' : ''}`;
+  return `${{ pps: P + ' 평균', seoul: S + (p.q && !p.q.all ? '' : ' 평균'), avg: `${P}과 ${S}의 평균` }[c]}, ${p.q && c === 'seoul' ? `원문 ${p.q.raw}만원/㎡ × 보정 ${Math.round(p.q.adj * 100) / 100}%${s.sadj == null ? `(${adjNm(s)})` : ''}` : `${c === 'seoul' ? adjNm(s) : c === 'pps' || !s.std.px.q ? ymNm(s.std.px.ym) : `${ymNm(s.std.px.ym)}, ${qNm(s.std.px.q)}`} 물가 환산`}${a.some(([u]) => s.ov['cu.' + u] != null) ? ', 사업 조건에 맞춰 단가 조정' : ''}`;
 }
