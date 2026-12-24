@@ -38,3 +38,17 @@ test('비용산정: 면적, 공사비, 설계비, 감리비를 손으로 셈한 
   near(c.design, con * (4.33 - 0.11 * (x - 50) / 50) / 100, 0.1); near(c.superv, con * (11.65 - 0.92 * (x - 70) / 30) / 100, 0.1);
 });
 test('건설공사비지수로 보정하던 저장본은 단가가 그대로다', () => { const s = copy(example({}, 'etc')); s.cs = 'seoul'; delete s.std.px.q; s.std.px.adj = 106.3; const y = clean(s); assert.equal(y.std.px.q, 0); assert.equal(y.std.px.adj, 106.3); assert.ok(/건설공사비지수/.test(csNote(y, [4]))); });
+test('공공건축 부대비와 철거비를 항목별로 셈한다', () => {
+  const s = blank(); setKind(s, 'etc'); Object.assign(s, { area: 1000, land: 100, cs: 'seoul', su: 'dong' }); fitTotal(s, 1950); s.ov.dem = 1000;
+  const c = calc(s), x = c.con / 1.1 / 1e4, P = Object.fromEntries(c.parts.map(p => [p[1], p[2]]));
+  near(P.svy, c.con / 100); near(P.aux, c.con * (0.27 - 0.02 * (x - 50) / 50) / 100); near(P.int, c.design * (8.72 - 0.22 * (x - 50) / 50) / 100); near(P.cmp, c.design / 10);
+  near(c.demo, 1000 * 10.2 * DEF.px.adj / 100); near(c.pm, P.svy + P.aux + P.int + P.cmp); near(c.cont, (c.land + c.con + c.design + c.superv + c.pm + c.demo) / 10);
+  near(c.cost, c.land + c.con + c.design + c.superv + c.pm + c.demo + c.cont + c.chg); near(c.flow.reduce((a, r) => a + r.dev, 0), c.cost, 0.5);
+  s.ov.demF = 2; near(calc(s).demo, 1000 * 10.65 * DEF.px.adj / 100);
+});
+test('부대비 경계: 작은 설계비, 공모 한도, 전에 넣은 비율', () => {
+  const s = blank(); setKind(s, 'etc'); Object.assign(s, { area: 300, cs: 'seoul' }); fitTotal(s, 300); let c = calc(s); assert.ok(c.design / 1.1 < 1e4); assert.equal(c.intR, 0);
+  const b = example({}, 'museum'); b.area = 40000; c = calc(b); assert.equal(c.parts[3][2], 10000);
+  b.ov.pm = 2; c = calc(clean(copy(b))); assert.equal(c.parts, null); near(c.pm, c.con * 0.02);
+  for (const k of ['mix', 'sh']) { const y = calc(example({}, k)); assert.equal(y.parts, null); assert.equal(y.demo, 0); }
+});

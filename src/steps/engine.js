@@ -26,6 +26,10 @@ export function feeRate(table, cost) {
   for (let i = 1; i < table.length; i++) if (x <= table[i][0]) { const [a, p] = table[i - 1], [b, q] = table[i]; return p + (q - p) * (x - a) / (b - a); }
   return table.at(-1)[1];
 }
+// 공공건축의 부대비 요율표와 철거비. 철거비는 서울시 단가와 같은 보정률로 지금 물가에 맞춘다
+export const auxTable = s => s.std.auxT, intTable = s => s.std.intT.map(r => [r[0], r[kindOf(s).hard ? 2 : 1]]);
+export const DEMF = ['2층 이하', '3~5층', '6층 이상'];
+export const demOf = s => { const i = Math.min(2, Math.max(0, Math.round(val(s, 'demF')))), c = stdOf(s, 'demC')[i], d = stdOf(s, 'demD')[i], adj = s.sadj ?? s.std.px.adj; return { nm: DEMF[i], c, d, adj, u: (c + d) * adj / 100 }; };
 // 광역교통시설부담금 경감은 도시지역에만 있다
 export const transCut = s => (['mp', 'mg', 'mc', 'ag', 'na'].includes(s.zone) ? 0 : val(s, 'chg.transCut'));
 export const parkPer = s => { const a = val(s, 'unit'); return val(s, a <= 30 ? 'park.h30' : a <= 60 ? 'park.h60' : 'park.h'); };
@@ -92,13 +96,17 @@ export function calc(s, m = {}) {
   const conU = gfaU.map((x, u) => x * v(`cu.${u}`) * K), conB = (ug + bs) * v('cb') * K, con = sum(conU) + conB;
   // 공공건축 단가에는 부가가치세가 들어 있으니 요율은 뺀 금액의 구간에서 찾는다. 요율을 곱한 대가에는 부가가치세가 다시 들어간다
   const net = con / vatOf(s), designR = s.ov.designR ?? feeRate(designTable(s).map(r => [r[0], r[1 + v('grade')]]), net), supervR = s.ov.supervR ?? feeRate(supervTable(s), net);
-  const design = con * designR / 100, superv = con * supervR / 100, pm = con * v('pm') / 100, mgmt = sh ? (land + con + design + superv) * (v('mg') + v('ms') + v('ml')) / 100 : 0;
-  const cont = (md === 'dev' ? con : land + con + design + superv + pm + mgmt) * v('cont') / 100;
+  const design = con * designR / 100, superv = con * supervR / 100, split = pub && s.ov.pm == null, mgmt = sh ? (land + con + design + superv) * (v('mg') + v('ms') + v('ml')) / 100 : 0;
+  // 공공건축은 부대비를 항목별로 셈한다. 전에 비율을 직접 넣은 프로젝트(ov.pm)는 그 비율을 그대로 쓴다
+  const auxR = split ? s.ov.auxR ?? feeRate(auxTable(s), net) : 0, intR = split ? s.ov.intR ?? (design / 1.1 >= v('intMin') ? feeRate(intTable(s), net) : 0) : 0;
+  const parts = split ? [['조사설계비', 'svy', con * v('svy') / 100, '공사비', v('svy')], ['시설부대비', 'aux', con * auxR / 100, '공사비', auxR], ['설계의도 구현 대가', 'int', design * intR / 100, '설계비', intR], ['설계공모 보상', 'cmp', Math.min(design * v('cmp') / 100, v('cmpMax')), '설계비', v('cmp')]] : null;
+  const pm = parts ? sum(parts.map(x => x[2])) : con * v('pm') / 100, demo = pub ? v('dem') * demOf(s).u : 0;
+  const cont = (md === 'dev' ? con : land + con + design + superv + pm + mgmt + demo) * v('cont') / 100;
   const sr = Math.max(0, Math.min(100, m.sr ?? v('sr'))) / 100;
   const saleUnits = units ? Math.round(units * hs[0]) : 0, revFull = by(r => (s.sm[r.u] && !pub ? r.ex * r.price * P * (r.u ? 1 : hs[0]) : 0)), saleU = revFull.map(x => x * sr), sale = sum(saleU), sell = sale * v('sell') / 100;
   const sewage = sum(allU.map((x, u) => x * v(`chg.sew.${u}`))) / 1000;
   const off = allU[1] + allU[2], main = off > Math.max(allU[0], allU[3], allU[4]), crowd = { A: main ? tot : 0, P: ug, M: allU[1] > allU[2] ? v('chg.crowdMinS') : v('chg.crowdMinO') };
-  const c = { rows, gfaU, bsU, allU, exU, gfa, bs, far, units, legalU, legal, cars, ug, tot, land, tax, conU, conB, con, designR, supervR, design, superv, cont, pm, mgmt, hs, saleUnits, md, revFull, saleU, sale, sell, sewage, crowd };
+  const c = { rows, gfaU, bsU, allU, exU, gfa, bs, far, units, legalU, legal, cars, ug, tot, land, tax, conU, conB, con, designR, supervR, design, superv, cont, pm, parts, auxR, intR, demo, mgmt, hs, saleUnits, md, revFull, saleU, sale, sell, sewage, crowd };
   c.charges = CHARGES.map(d => {
     const [st, why] = d.st(c, s), o = s.ch[d.id] || {}, on = o.on ?? st === 'must', auto = Math.max(0, d.amt(c, s)) || 0;
     return { ...d, st, why, on, auto, val: on ? o.amt ?? auto : 0, edited: o.amt != null };
@@ -117,7 +125,7 @@ export function calc(s, m = {}) {
   const ptax = gross ? holdR * (con * v('tax.baseB') / 100 * v('tax.holdB') / 100 + land * v('tax.baseL') / 100 * v('tax.holdL') / 100) : 0;
   const noi = (egi - opex - ptax - maintK - maintC) * (m.noi ?? 1), cost1 = egi - noi - maintC, cap = Math.max(0, v('cap') + (m.cap || 0)) / 100, value = md === 'dev' && cap ? Math.max(0, noi) / cap : 0, dep = sh ? depK + depC : pub ? 0 : gross / 12 * v('dep');
   // 자금
-  const base = land + tax + con + design + superv + cont + pm + mgmt + chg + sell, grant = sh ? units * v('grant') : pub ? base * Math.min(100, v('grant')) / 100 : 0;
+  const base = land + tax + con + design + superv + cont + pm + mgmt + demo + chg + sell, grant = sh ? units * v('grant') : pub ? base * Math.min(100, v('grant')) / 100 : 0;
   const need = Math.max(0, base - (sh ? grant : 0)), eq = Math.min(100, v('eq')), own = need * eq / 100, fee = (need - own) * v('fee') / 100, fundR = sh ? Math.min(v('fundR'), 100 - eq) : 0;
   const rate0 = sh ? (eq < 100 ? (fundR * v('fundI') + (100 - eq - fundR) * v('bondI')) / (100 - eq) : 0) : v('rate');
   const pre = Math.round(Math.min(LIM.mon, v('pre')) / 3), n = Math.max(1, Math.round((Math.min(LIM.mon, v('mon')) + (m.mon || 0)) / 3)), T0 = pre + n, H = pub || gross > 0 || dep > 0 ? Math.round(Math.min(LIM.hold, v('hold'))) : 0, T = T0 + 4 * H, Tc = T0 + 4 * Math.min(H, sh ? Math.round(v('cv')) : 0);
@@ -135,7 +143,7 @@ export function calc(s, m = {}) {
     // 그 밖의 유입: 공공주택은 보조금과 분양전환, 공공건축은 이용자 편익
     const gr = sh && b ? q * grant / n : 0, cv = H && t === Tc ? q * conv : 0, bn = op ? ben / 4 * g : 0, ext = gr + cv + bn;
     const exit = t === T ? (md === 'dev' ? value * (H ? (1 + grow) ** Math.floor(H / per) : 1) : q * landEnd) : 0;
-    const dev = q * ((t ? 0 : land + tax) + (t <= pre ? design / (pre + 1) : 0) + (b ? (con + superv + cont) / n : 0) + (t <= T0 ? (pm + mgmt) / (T0 + 1) : 0) + (t === pre ? chgMid : 0) + (t === T0 ? chgEnd : 0)) + saleIn * v('sell') / 100;
+    const dev = q * ((t ? 0 : land + tax) + (t <= pre ? design / (pre + 1) : 0) + (b ? (con + superv + cont) / n : 0) + (t <= T0 ? (pm + mgmt) / (T0 + 1) : 0) + (t === pre ? chgMid + demo : 0) + (t === T0 ? chgEnd : 0)) + saleIn * v('sell') / 100;
     const inn = saleIn + rentIn + ext + exit + Math.max(0, depIn), out = dev + rentOut + Math.max(0, -depIn);
     const int = D * rate, f = t === pre ? fee : 0, X = out + int + f - inn + bn;            // 편익은 현금이 아니다
     if (t <= T0) fin += int + f;
