@@ -2,11 +2,12 @@
 import { kindOf, modeOf } from './kinds.js';
 import { udCalc } from './ud.js';
 import { csPrice } from './price.js';
+import { linked } from './levy.js';
 export const U = ['주거', '상가', '업무', '숙박', '공공시설'];
 export const sum = a => a.reduce((s, x) => s + x, 0);
 const at = (o, k) => k.split('.').reduce((x, p) => x?.[p], o);
 // 기준값. 공공은 시설별 기준, 사업 방식별 기준, 공통 기준 순서로 찾는다.
-export const stdOf = (s, k) => { const m = modeOf(s); return csPrice(s, k) ?? (m === 'pub' ? at(s.std.fac[s.kind], k) : undefined) ?? (m === 'dev' ? undefined : at(s.std[m], k)) ?? (m === 'udp' ? at(s.std.ud, k) : undefined) ?? at(s.std, k); };
+export const stdOf = (s, k) => { const m = modeOf(s); return linked(s, k, csPrice(s, k) ?? (m === 'pub' ? at(s.std.fac[s.kind], k) : undefined) ?? (m === 'dev' ? undefined : at(s.std[m], k)) ?? (m === 'udp' ? at(s.std.ud, k) : undefined) ?? at(s.std, k)); };
 // 프로젝트에서 직접 고친 값이 있으면 그 값, 없으면 기준값.
 export const val = (s, k) => s.ov[k] ?? stdOf(s, k);
 export const zoneOf = s => s.std.zones[s.zone];
@@ -179,3 +180,11 @@ export const verdict = (s, c) => c.rep ? verdictRep(s, c) : !['dev', 'ud'].inclu
 export const yearly = c => { const o = []; for (const x of c.flow) { const y = Math.floor(x.t / 4), a = o[y] ||= { y, inn: 0, out: 0, net: 0 }; a.inn += x.inn; a.out += x.out; a.net += x.net; } let k = 0; for (const a of o) a.cum = k += a.net; return o; };
 // IRR이 없을 때 화면에 적을 말. net: 사업 전체, ecf: 자기자본
 export const noIrr = (c, k = 'net') => (sum(c.flow.map(x => x[k])) < 0 ? '회수 못 함' : '계산 불가');
+// 지하 주차장까지 더한 전체 연면적이 t가 되도록 지상 면적과 주차 대수를 함께 맞춘다
+export function fitTotal(x, t) {
+  delete x.ov.cars; if (!(t > 0) || !x.area) { x.far = null; return; }
+  const per = val(x, 'car'), at = n => { x.far = Math.max(0, t - per * n) / x.area * 100; return calc(x).cars; };
+  let n = 0; for (let i = 0; i < 60; i++) { const k = at(n); if (k <= n) break; n = k; }
+  while (n > 0 && at(n - 1) <= n - 1) n--;
+  if (at(n) !== n) x.ov.cars = n;
+}

@@ -75,3 +75,4 @@ header .ic{display:block;width:24px;height:24px;max-width:none}
 @media(max-width:700px){.pic{display:flex;flex-direction:column}.pic .sd{order:-1;margin-bottom:22px}.pic .sd>:first-child{margin-top:0}}
 .bs{margin-bottom:22px}.px{width:100%;margin:-6px 0 8px}.px th:first-child{text-align:left}.px th:not(:first-child),.px td{text-align:right}.px .cur{background:var(--hot);color:#111;font-weight:700}
 .note.bs{margin:0 0 22px}
+.two .sm .box select{font-size:17px;min-width:0;text-overflow:ellipsis}

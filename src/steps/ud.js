@@ -87,7 +87,7 @@ function building(s, p, m, school) {
   for (const u of [1, 2, 3, 4]) { ov[`sp.${u}`] = l.sp[u] ?? val(s, `sp.${u}`); ov[`rp.${u}`] = l.rp[u] ?? val(s, `rp.${u}`); }
   const ch = {}; for (const d of CHARGES) if (typeof s.ch[d.id]?.on === 'boolean') ch[d.id] = { on: s.ch[d.id].on };
   ch.trans = ch.dev = { on: false }; ch.school ??= { on: school }; if (s.ud.metro !== 'seoul') ch.crowd = { on: false };
-  return calc({ kind: 'mix', area: p.A, land: 0, zone: l.zone, far: p.far, w: p.g.map(x => (p.gfa ? x / p.gfa * 100 : 0)), sm: [1, ...l.sm.slice(1)], ht: [100, 0, 0, 0], real: 0, fl: null, fp: {}, ov, ch, std: s.std }, { price: (m.price ?? 1), con: (m.con ?? 1), vac: m.vac, cap: m.cap, sr: m.sr });
+  return calc({ kind: 'mix', area: p.A, land: 0, zone: l.zone, far: p.far, w: p.g.map(x => (p.gfa ? x / p.gfa * 100 : 0)), sm: [1, ...l.sm.slice(1)], ht: [100, 0, 0, 0], real: 0, fl: null, fp: {}, ov, ch, ci: s.ci, std: s.std }, { price: (m.price ?? 1), con: (m.con ?? 1), vac: m.vac, cap: m.cap, sr: m.sr });
 }
 
 // 체비지로 남긴 만큼만 시행자가 짓고 판다

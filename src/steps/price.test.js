@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calc, val } from './engine.js';
+import { calc, val, fitTotal } from './engine.js';
+import { SEOUL } from './seoul.js';
+import { ciNote } from './levy.js';
 import { example, blank, clean, copy, setKind, DEF } from './model.js';
 import { FAC } from './kinds.js';
 import { PXI } from './prices.js';
@@ -14,3 +16,18 @@ test('직접 넣은 단가가 먼저이고, SH는 바뀌지 않는다', () => { 
 test('전에 저장한 프로젝트는 단가가 바뀌지 않는다', () => { const s = copy(example({}, 'museum')); delete s.cs; delete s.std.px; const y = clean(s); assert.equal(y.cs, 'own'); assert.equal(val(y, 'cu.4'), 466.4); const z = copy(example({}, 'gym')); z.std.px.pps.gym = 400; z.cs = 'pps'; assert.equal(val(clean(z), 'cu.4'), 400); });
 test('유형을 바꾸면 그 유형의 단가 기준으로 시작한다', () => { const s = blank(); setKind(s, 'library'); assert.equal(s.cs, 'avg'); setKind(s, 'apt'); assert.equal(s.cs, 'own'); });
 test('출처 문구와 엑셀', async () => { for (const k of [...FAC, 'off', 'dist']) for (const cs of ['pps', 'seoul', 'avg']) { const s = example({}, k); s.cs = cs; const t = csNote(s, [2, 4]); assert.ok(t && !/undefined|NaN|니다/.test(t), t); assert.ok((await build(s)).byteLength > 5000); } });
+test('서울시 용도·규모별 단가: 엑셀의 동청사 1,928.71㎡와 같다', () => {
+  const s = blank(); setKind(s, 'etc'); Object.assign(s, { area: 1500, cs: 'seoul', su: 'dong' }); fitTotal(s, 1928.71);
+  const c = calc(s); near(c.tot, 1928.71, 1e-6); near(val(s, 'cu.4'), 406.7 * 1.063, 0.006); near(c.con, 1928.71 * val(s, 'cu.4'), 0.01);
+  s.sb = 9; assert.equal(clean(copy(s)).sb, null); s.sb = null; s.sadj = 106.8; near(calc(s).con / 1e4, 1928.71 * 406.7 * 1.068 / 1e4, 0.01); assert.equal(clean(copy(s)).sadj, 106.8);
+  s.sb = SEOUL.dong[1].length; near(val(s, 'cu.4'), 406.1 * 1.068, 0.006);
+});
+test('전체 연면적을 넣으면 지상과 주차를 맞춘다', () => { for (const k of FAC) for (const t of [300, 1001, 1928.71, 2020, 5555, 40000]) { const s = blank(); setKind(s, k); s.area = 2000; fitTotal(s, t); const c = calc(s); near(c.tot, t, 1e-6); assert.ok(c.cars >= c.legal && c.cars <= c.legal + 1); } });
+test('구간 단가는 규모가 커질수록 높아지지 않는다', () => { for (const [nm, b, avg] of Object.values(SEOUL)) { assert.equal(b.at(-1)[0], 0, nm); for (let i = 1; i < b.length; i++) assert.ok(b[i][1] <= b[i - 1][1], nm); assert.ok(avg > 200 && avg < 600); } });
+test('부담금 연동: 오래된 고시에만 배율을 곱하고 처음에는 고시값이다', () => {
+  for (const [k, q] of [['mix', 'chg.stdHouse'], ['sh', 'chg.stdHouse'], ['museum', 'chg.water'], ['dist', 'stdDev'], ['distG', 'stdDev']]) {
+    const s = example({}, k), a = val(s, q), b = val(s, 'chg.sewer'), x = calc(s).chg; assert.equal(s.ci, 'own'); assert.equal(ciNote(s, q), null);
+    s.ci = 'ppi'; const p = val(s, q), y = calc(s).chg; s.ci = 'gdp'; assert.ok(a < p && p < val(s, q)); assert.ok(x < y && y < calc(s).chg, k); assert.equal(val(s, 'chg.sewer'), b); assert.ok(!/undefined|NaN/.test(ciNote(s, q)));
+    s.ov[q] = 5; assert.equal(val(s, q), 5); assert.equal(clean(copy(s)).ci, 'gdp');
+  }
+});

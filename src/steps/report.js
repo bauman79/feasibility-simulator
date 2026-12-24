@@ -1,6 +1,7 @@
 // 사업성 검토 보고서(PDF, A4 세로). 글자는 그림이 아니라 진짜 글자라서 찾기와 복사가 된다.
 // 문체는 개조식 명사형, 위계는 1. → 1) → - 를 지킨다. 표의 금액은 백만원.
-import { csNote, csOf, csPrice } from './price.js';
+import { CI, ciOf, whenOf } from './levy.js';
+import { CS, csNote, csOf, csPrice } from './price.js';
 import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { U, calc, val, stdOf, zoneOf, sum, yearly, solve, verdict, noIrr } from './engine.js';
@@ -104,6 +105,7 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
   const h2 = (t, h = 70) => { need(h); y -= 8; text(t, L, y - 10, 11.5, { b: 1 }); y -= 20; };
   const para = (t, { x = L, z = 9.5, col = INK, dash = 1, gap = 3 } = {}) => { const ls = wrap(t, z, R - x - (dash ? 10 : 0)); ls.forEach((q, i) => { need(z * 1.55); if (dash && !i) text('-', x, y - z, z, { c: col }); text(q, x + (dash ? 10 : 0), y - z, z, { c: col }); y -= z * 1.55; }); y -= gap; };
   const note = t => para('※ ' + t, { z: 8, col: MUT, dash: 0, gap: 2 });
+  const ciLine = () => { if (ciOf(s) !== 'own') note(`부담금 단가는 고시값에 ${CI[ciOf(s)].replace(' 연동', '')} 상승률(${whenOf(s)}까지)을 곱한 예상값. 실제 부과액은 부과 시점의 고시값 적용.`); };
   const unit = (t = '(단위: 백만원)') => { need(100); text(t, R, y - 7, 8, { c: MUT, al: 'r' }); y -= 12; };
   // cols: [제목, 너비 비율, 정렬]. rows: 배열 또는 { r: 배열, b: 굵게 }. 칸은 글자 또는 { t, c, fill }
   const table = (cols, rows, { z = 8.8, head = true } = {}) => {
@@ -157,7 +159,7 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
     h1('총사업비'); h2('1) 항목별 사업비'); unit(); const per = x => f(x / (c.cost || 1) * 100, 1) + '%', o2 = c.lots.filter(x => x.b), ds = sum(o2.map(x => x.b.design + x.b.superv)), pc = sum(o2.map(x => x.b.cont + x.b.pm));
     table([['항목', 26], ['산출 근거', 42], ['금액', 18, 'r'], ['비율', 12, 'r']], [rp ? c.land > 0 && ['사들이는 땅', `${f(A * heldOf(s).own)}㎡ × ${f(s.land)}만원/㎡`, c.land] : ['토지비', `${f(A)}㎡ × ${f(s.land)}만원/㎡`, c.land], c.tax > 0 && ['토지 취득세', `토지비 × ${f(v('tax.land'), 1)}%`, c.tax], [rp ? '지장물 보상·이주대책' : '보상 부대비·이주대책', `${rp ? '땅값' : '토지비'} × ${f(v('comp'), 1)}%`, c.comp], ['조성공사비', `${f(A)}㎡ × ${f(v('dev'), 1)}만원/㎡`, c.devC], ['조사·설계·관리', `조성공사비 × ${f(v('soft'), 1)}%`, c.soft], ['조성 예비비', `조성공사비 × ${f(v('cont'), 1)}%`, c.cont1], c.extra > 0 && ['구역 밖 시설 등', '직접 입력', c.extra], c.con > 0 && ['건축공사비', '용지별 연면적 × 용도별 단가', c.con], ds > 0 && ['건축 설계·감리', '용지별 공사비 구간 요율', ds], pc > 0 && ['건축 예비비·사업관리', `공사비 × ${f(v('cont') + v('pm'), 1)}%`, pc], c.sell > 0 && ['분양 경비', `분양수입 × ${f(v('sell'), 1)}%`, c.sell], ['부담금과 건물 취득세', '아래 2) 참조', c.chg], c.setOut > 0.5 && ['청산금 교부', '환지계획 참조', c.setOut], ['금융비용', `금리 ${f(v('rate'), 2)}%, 자기자본 ${f(v('eq'))}%`, c.fin]].filter(Boolean).map(q => [q[0], q[1], mil(q[2]), per(q[2])]).concat([{ r: ['합계', `조성원가 ${f(c.real)}만원/㎡`, mil(c.cost), '100.0%'], b: 1 }]));
     note('부가가치세, 법인세 제외.'); { const q = csNote(s, [2, 4].filter(u => c.lots.some(x => x.b && x.g[u] > 0))); if (q) note(`${q.includes('공공청사') ? '업무·공공시설 ' : ''}공사비 단가: ${q}.`); }
-    h2('2) 부담금 검토'); unit(); table([['항목', 25], ['판단', 13, 'c'], ['사유', 40], ['금액', 14, 'r']], c.charges.map(x => [x.nm, x.on ? '반영' : x.st === 'may' ? '확인 필요' : '제외', noun(x.why), x.on ? mil(x.val) : '-']).concat([{ r: ['합계', '', '', mil(c.chg)], b: 1 }]));
+    h2('2) 부담금 검토'); unit(); table([['항목', 25], ['판단', 13, 'c'], ['사유', 40], ['금액', 14, 'r']], c.charges.map(x => [x.nm, x.on ? '반영' : x.st === 'may' ? '확인 필요' : '제외', noun(x.why), x.on ? mil(x.val) : '-']).concat([{ r: ['합계', '', '', mil(c.chg)], b: 1 }])); ciLine();
 
     h1('용지별 사업성'); h2('1) 용지별 수입과 이익'); unit();
     table([['용지', 24], [rp ? '체비지' : '처리', 12, 'c'], ['용지 단가', 13, 'r'], ['매각·땅값', 13, 'r'], ['분양·임대', 13, 'r'], ['조성 이익', 13, 'r'], ['건축 이익', 13, 'r'], ['합계', 13, 'r']], [...c.lots.map(x => [lotNm(x.l), rp && x.back > 0.9995 ? '전부 환지' : rp ? { sell: '매각', build: '직접 개발', give: '무상 공급' }[x.how] : HOW[x.how], x.how === 'give' ? '무상' : f(x.price), x.how === 'give' ? '-' : mil(x.landIn + x.move), x.b ? mil(x.in2) : '-', red(mil(x.gain1), x.gain1), x.b ? red(mil(x.gain2), x.gain2) : '-', red(mil(x.gain), x.gain)]), { r: ['합계', '', '', mil(c.landIn + c.move), mil(c.sale + c.value), red(mil(c.gain1), c.gain1), red(mil(c.gain2), c.gain2), red(mil(c.gain), c.gain)], b: 1 }], { z: 8.2 });
@@ -234,7 +236,7 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
   ]);
   note(dev ? '부가가치세, 법인세, 종합부동산세 제외.' : '공사비 단가에 부가가치세 포함.'); { const q = csNote(s, [0, 1, 2, 3, 4].filter(u => c.gfaU[u] > 0)); if (q) note(`공사비 단가: ${q}.`); }
   h2('2) 부담금 검토'); unit();
-  table([['항목', 25], ['판단', 13, 'c'], ['사유', 40], ['금액', 14, 'r']], c.charges.map(x => [x.nm, x.on ? '반영' : x.st === 'may' ? '확인 필요' : '제외', noun(x.why), x.on ? mil(x.val) : '-']).concat([{ r: ['합계', '', '', mil(c.chg)], b: 1 }]));
+  table([['항목', 25], ['판단', 13, 'c'], ['사유', 40], ['금액', 14, 'r']], c.charges.map(x => [x.nm, x.on ? '반영' : x.st === 'may' ? '확인 필요' : '제외', noun(x.why), x.on ? mil(x.val) : '-']).concat([{ r: ['합계', '', '', mil(c.chg)], b: 1 }])); ciLine();
   h2('3) 재원 구성'); unit();
   table([['재원', 50], ['금액', 25, 'r'], ['비율', 25, 'r']], (pub ? [['국비·시도비', c.grant], ['자체예산', c.base - c.grant]] : sh ? [['자체자금', c.own], ['주택도시기금', c.need * c.fundR / 100], ['공사채', Math.max(0, c.need - c.own - c.need * c.fundR / 100)], ['보조금', c.grant]] : [['자기자본', c.own], ['대출과 분양대금', Math.max(0, c.base - c.own)]]).filter(x => x[1] > 0.5).map(([n, x]) => [n, mil(x), f(x / (c.base || 1) * 100, 1) + '%']));
   note(`금융비용을 뺀 사업비 ${eok(c.base)}원 기준.${pub ? '' : ` 최대 대출 잔액 ${eok(c.peak)}원.`}`);
@@ -303,7 +305,7 @@ export async function buildReport(s, alts, fonts, { by = '', date = new Date() }
   // ── 적용 기준 ──
   h1('적용 기준과 확인할 사항');
   const ZS = [s.zone, ...(ud ? c.lots.map(x => x.l.zone) : [])], inZ = q => ZS.some(z => q.startsWith(`zones.${z}.`));
-  const G = groupsFor(s), used = G.filter(g => !(g.t.startsWith('용적률') && !g.items.some(i => inZ(i[0]))) && !(g.items?.[0][0].startsWith('px.') && !(csOf(s) !== 'own' && ['avg', g.items[0][0].split('.')[1]].includes(csOf(s)))) && !(g.t.endsWith('(앱의 처음 값)') && csOf(s) !== 'own')), diff = g => g.table ? JSON.stringify(s.std[g.table]) !== JSON.stringify(DEF[g.table]) : g.items.some(([q]) => (!q.startsWith('zones.') || inZ(q)) && !(q.startsWith('px.') && s.std.px.ym !== DEF.px.ym) && getAt(s.std, q) !== getAt(DEF, q));
+  const G = groupsFor(s), used = G.filter(g => !(g.t.startsWith('용적률') && !g.items.some(i => inZ(i[0]))) && !(g.t.startsWith('공사비 단가:') && !(csOf(s) !== 'own' && (csOf(s) === 'avg' || g.t.endsWith(CS[csOf(s)])))) && !(g.t === '부담금 물가 연동' && ciOf(s) === 'own') && !(g.t.endsWith('(앱의 처음 값)') && csOf(s) !== 'own')), diff = g => g.table ? JSON.stringify(s.std[g.table]) !== JSON.stringify(DEF[g.table]) : g.items.some(([q]) => (!q.startsWith('zones.') || inZ(q)) && !(q.startsWith('px.') && s.std.px.ym !== DEF.px.ym) && !(q.startsWith('ix.') && s.std.ix.ym !== DEF.ix.ym) && getAt(s.std, q) !== getAt(DEF, q));
   h2('1) 확정 전 확인할 사항');
   const reg0 = c.charges.filter(x => x.on && !x.edited && REGION.includes(x.id)).map(x => x.nm), chk = used.filter(g => g.st === 'chk').map(g => g.t);
   if (reg0.length) para(`${reg0.join(', ')}: 지역과 연도별 고시 단가 확인 필요.`);

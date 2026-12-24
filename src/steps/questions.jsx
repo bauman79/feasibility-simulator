@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
-import { U, calc, val, stdOf, farOf, zoneOf, autoFloors, priceKey, sum, shares } from './engine.js';
-import { setKind, ZONES } from './model.js';
+import { U, fitTotal, calc, val, stdOf, farOf, zoneOf, autoFloors, priceKey, sum, shares } from './engine.js';
+import { setKind, ZONES, DEF, copy } from './model.js';
 import { KIND, OWN, HT, kindOf, modeOf } from './kinds.js';
 import { isOver } from './tables.js';
 import { useState } from 'react';
@@ -8,6 +8,9 @@ import { f, eok, floorNm } from './fmt.js';
 import { NumIn, Field, Chips } from './ui.jsx';
 import { UD_STEPS, udQs } from './udQuestions.jsx';
 import { Basis } from './Basis.jsx';
+import { CI, ciOf, whenOf } from './levy.js';
+import { IXI } from './prices.js';
+import { ymNm } from './price.js';
 import { isUd } from './ud.js';
 
 export const stepNames = s => (isUd(s) ? UD_STEPS : ['유형', '대지', '규모', '공사비', modeOf(s) === 'pub' ? '운영' : '수입', '자금', '결과']);
@@ -55,7 +58,17 @@ function FloorPrice({ s, c, up, end }) {
   return <details open={n > 0 || undefined}><summary>상가 층별 단가{n ? `, ${n}개 층 직접 입력` : ''}</summary><p>1층 단가에 층별 비율을 곱해 자동으로 넣습니다. 다른 층은 여기서 고치고, 칸을 비우면 자동 값으로 돌아갑니다.</p>
     {rows.map(r => { const k = pre + priceKey(r); return <div className="fl p" key={k}><span>{floorNm(r.f)}</span><div className="box"><NumIn aria-label={`상가 ${floorNm(r.f)} 단가`} value={r.price} on={v => up(x => { if (v == null) delete x.fp[k]; else x.fp[k] = v; }, k)} end={end} /><span>만원/㎡{s.sm[1] ? '' : '·월'}</span></div><small>{s.fp[k] == null ? '자동' : '직접 입력'}</small></div>; })}</details>;
 }
-function Charges({ c, up, end }) {
+// 오래된 부담금 단가를 물가에 맞출지 고른다
+function Index({ s, c, up }) {
+  const cur = ciOf(s), x = s.std.ix, dist = !!s.ud, sum0 = k => f(calc({ ...s, ci: k }).chg), on = k => (cur === k ? 'cur' : ''), old = x.ym < DEF.ix.ym;
+  const rate = k => (dist ? `표준개발비 ${x[k].dev}배` : modeOf(s) === 'pub' ? `${x[k].etc}배` : `표준건축비 ${x[k].house}배`);
+  return <div className="bs"><div className="lb">부담금 단가</div><Chips list={Object.entries(CI)} cur={cur} on={v => up(d => { d.ci = v; })} />
+    <div className="scroll"><table className="px"><thead><tr><th>만원</th><th>고시값</th><th>생산자물가</th><th>GDP 디플레이터</th></tr></thead><tbody><tr><th>부담금 합계</th>{['own', 'ppi', 'gdp'].map(k => <td key={k} className={on(k)}>{sum0(k)}</td>)}</tr></tbody></table></div>
+    <p className="note">{cur === 'own' ? '지금 내는 금액은 고시값입니다. 연동은 새 고시가 나왔을 때의 금액을 어림합니다.' : `${whenOf(s)}까지 오른 만큼 ${rate(cur)}로 셈합니다. 실제 부과액은 그때의 고시값입니다.`} 올해 고시된 하수도 단가와 과밀부담금 표준건축비, 직접 넣은 금액은 그대로 둡니다.</p>
+    {cur === 'gdp' && <p className="note"><B>주의: </B>GDP 디플레이터는 반도체 수출가격이 올라 1년 새 {IXI.gY}% 뛰었습니다. 부담금은 생산자물가에 가깝게 움직이니 큰 쪽의 값으로만 보세요.</p>}
+    {old && <p className="note"><button type="button" className="lk" onClick={() => up(d => { d.std.ix = copy(DEF.ix); })}>{ymNm(DEF.ix.ym)} 최신 물가로 바꾸기</button></p>}{!c.chg && <p className="note">지금은 부담금이 없습니다.</p>}</div>;
+}
+function Charges({ s, c, up, end }) {
   const T = { must: '의무', may: '선택', no: '해당 없음' };
   const row = x => <div className="ck" key={x.id}>
     <input type="checkbox" id={'c-' + x.id} checked={x.on} onChange={e => up(d => { d.ch[x.id] = { ...d.ch[x.id], on: e.target.checked }; })} />
@@ -63,7 +76,7 @@ function Charges({ c, up, end }) {
     {x.on ? <div className="box"><NumIn aria-label={x.nm + ' 금액'} value={Math.round(x.val)} on={v => up(d => { const o = { ...d.ch[x.id] }; if (v == null) delete o.amt; else o.amt = v; d.ch[x.id] = o; }, 'ch' + x.id)} end={end} /><span>만원</span></div> : <span className="off">제외</span>}
   </div>;
   const main = c.charges.filter(x => x.st === 'must' || x.on), rest = c.charges.filter(x => !main.includes(x));
-  return <><div style={{ marginBottom: 8 }}>{main.map(row)}</div>{rest.length > 0 && <details><summary>다른 부담금 추가하기</summary>{rest.map(row)}</details>}</>;
+  return <><Index {...{ s, c, up }} /><div style={{ marginBottom: 8 }}>{main.map(row)}</div>{rest.length > 0 && <details><summary>다른 부담금 추가하기</summary>{rest.map(row)}</details>}</>;
 }
 
 const HP = [['임대 위주', [0, 60, 40, 0]], ['분양+임대', [30, 40, 30, 0]], ['장기전세', [0, 0, 100, 0]], ['분양 위주', [80, 20, 0, 0]]];
@@ -85,8 +98,8 @@ const ALL = [
     b: ({ s, c, up, end }) => (s.fl ? <p className="note" style={{ margin: '0 0 16px' }}>층별 면적을 직접 넣어 용적률이 {f(c.far)}%로 정해졌습니다. 바꾸려면 다음 질문에서 층별 면적을 고치세요.</p>
       : <div className="f"><label htmlFor="fr"><span>목표 용적률</span><small>{s.far == null ? '상한 적용' : `상한 ${f(zoneOf(s).far)}%`}</small></label><div className="box"><NumIn id="fr" value={farOf(s)} on={v => up(x => { x.far = v; }, 'far')} end={end} /><span>%</span></div><input type="range" min={Math.min(50, zoneOf(s).far / 5)} max={zoneOf(s).far} step={5} value={farOf(s)} aria-label="목표 용적률 조절" onChange={e => up(x => { x.far = +e.target.value; }, 'far')} onPointerUp={end} onBlur={end} /></div>),
     a: ({ s, c, up }) => (isOver(s, c) ? { bad: `${zoneOf(s).nm} 상한 ${f(zoneOf(s).far)}%를 넘었습니다.`, fix: s.fl ? null : ['상한으로 낮추기', () => up(x => { x.far = null; })] } : <>지상 연면적 <B>{f(c.gfa)}㎡</B>입니다.</>), l: ({ c }) => f(c.far) + '%' },
-  { s: 2, m: 'pub', k: '연면적', h: '얼마나 크게 지을까요?', p: '주차장을 뺀 연면적입니다. 시설 규모에 맞춰 처음 값을 넣어 두었습니다.', hot: 'bld',
-    b: ({ s, c, up, end }) => <>{!s.fl && <div className="f"><label htmlFor="gf"><span>지상 연면적</span><small>용적률 {f(c.far)}%</small></label><div className="box"><NumIn id="gf" value={Math.round(c.gfa)} on={v => up(x => { x.far = v == null || !x.area ? null : v / x.area * 100; }, 'far')} end={end} /><span>㎡</span></div></div>}<Floors {...{ s, c, up, end }} /></>,
+  { s: 2, m: 'pub', k: '연면적', h: '얼마나 크게 지을까요?', p: '지상 면적과 지하 주차장을 더한 전체 면적 가운데 아는 쪽을 넣으면 나머지를 맞춥니다.', hot: 'bld',
+    b: ({ s, c, up, end }) => <>{!s.fl && <div className="f"><label htmlFor="gf"><span>지상 연면적</span><small>용적률 {f(c.far)}%</small></label><div className="box"><NumIn id="gf" value={Math.round(c.gfa)} on={v => up(x => { x.far = v == null || !x.area ? null : v / x.area * 100; }, 'far')} end={end} /><span>㎡</span></div></div>}{!s.fl && <div className="f"><label htmlFor="gt"><span>전체 연면적</span><small>지하 주차장 {f(c.ug)}㎡ 포함</small></label><div className="box"><NumIn id="gt" value={Math.round(c.tot * 100) / 100} on={v => up(x => { fitTotal(x, v); }, 'far')} end={end} /><span>㎡</span></div></div>}<Floors {...{ s, c, up, end }} /></>,
     a: ({ s, c, up }) => (isOver(s, c) ? { bad: `${zoneOf(s).nm} 상한 용적률 ${f(zoneOf(s).far)}%를 넘었습니다.`, fix: s.fl ? null : ['상한으로 낮추기', () => up(x => { x.far = zoneOf(x).far; })] } : <>용적률 <B>{f(c.far)}%</B>, 지상 {f(Math.max(0, ...c.rows.map(r => r.f)))}층 규모입니다.</>), l: ({ c }) => f(c.gfa + c.bs) + '㎡' },
   { s: 2, m: 'dev sh', k: '용도·층별', h: '무엇을 얼마나 넣을까요?', p: ({ s }) => (s.fl ? '층마다 용도와 연면적을 넣으세요. 넣은 면적으로 용적률을 다시 계산합니다.' : '지상 연면적을 나누는 비율입니다. 하나를 바꾸면 나머지가 알아서 맞춰집니다.'), hot: 'bld',
     b: ({ s, c, up, end }) => <>{!s.fl && <Uses {...{ s, c, up, end }} />}<Floors {...{ s, c, up, end }} /></>,
@@ -98,11 +111,11 @@ const ALL = [
     b: ({ s, c, up, put, end }) => <><Chips list={[[100, '법정만큼'], [120, '20% 여유'], [150, '50% 여유']]} cur={s.ov.cars == null ? val(s, 'pk') : null} on={v => up(x => { x.ov.pk = v; delete x.ov.cars; })} /><div className="two"><Field {...{ s, put, end }} k="cars" base={Math.ceil(sum(c.legalU) * val(s, 'pk') / 100 - 1e-9)} l="주차 대수" u="대" sm hint="자동" /><Field {...{ s, put, end }} k="car" l="1대당 지하면적" u="㎡" sm /></div></>,
     a: ({ c }) => (c.cars < c.legal ? { bad: `법정 ${f(c.legal)}대보다 적습니다.` } : <>법정 {f(c.legal)}대, 계획 <B>{f(c.cars)}대</B>이고 지하 주차 면적은 {f(c.ug)}㎡입니다.</>), l: ({ c }) => f(c.cars) + '대' },
   { s: 3, k: '공사비', h: '공사비는 어느 수준인가요?', p: '단가 기준과 수준을 고르면 용도별 단가가 한꺼번에 바뀝니다. 견적이 있으면 직접 고치세요.', hot: 'con',
-    b: ({ s, c, up, put, end }) => <><Basis {...{ s, up }} us={used(c)} /><div className="lb">수준</div><Chips list={LV} cur={LV.find(([v]) => used(c).every(u => val(s, 'cu.' + u) === (v === 1 ? stdOf(s, 'cu.' + u) : Math.round(stdOf(s, 'cu.' + u) * v))))?.[0]} on={v => up(x => { for (const k of ['cu.0', 'cu.1', 'cu.2', 'cu.3', 'cu.4', 'cb']) if (v === 1) delete x.ov[k]; else x.ov[k] = Math.round(stdOf(x, k) * v); })} />
+    b: ({ s, c, up, put, end }) => <><Basis {...{ s, up, end }} us={used(c)} /><div className="lb">수준</div><Chips list={LV} cur={LV.find(([v]) => used(c).every(u => val(s, 'cu.' + u) === (v === 1 ? stdOf(s, 'cu.' + u) : Math.round(stdOf(s, 'cu.' + u) * v))))?.[0]} on={v => up(x => { for (const k of ['cu.0', 'cu.1', 'cu.2', 'cu.3', 'cu.4', 'cb']) if (v === 1) delete x.ov[k]; else x.ov[k] = Math.round(stdOf(x, k) * v); })} />
       <div className="two">{used(c).map(u => <Field key={u} {...{ s, put, end }} k={'cu.' + u} l={U[u]} u="만원/㎡" sm />)}<Field {...{ s, put, end }} k="cb" l="지하" u="만원/㎡" sm /></div>
       <details><summary>설계비 {eok(c.design)}, 감리비 {eok(c.superv)} 자동 계산</summary><p>{modeOf(s) === 'dev' ? '건축사 대가기준의 제2종 요율을 공사비에 맞춰 적용합니다. 상주감리 대상이면 감리 요율을 높이세요.' : '설계비는 건축사 대가기준, 감리비는 전면 책임감리 요율을 시설과 공사비에 맞춰 적용합니다. 200억원이 안 되는 공사는 책임감리가 의무가 아니니 감리 방식에 맞춰 낮추세요.'}</p><div className="lb">설계도서 등급</div><Chips list={[[0, '기본'], [1, '중급'], [2, '상급']]} cur={val(s, 'grade')} on={v => up(x => { x.ov.grade = v; delete x.ov.designR; })} />
         <div className="two"><Field {...{ s, put, end }} k="designR" base={calc({ ...s, ov: { ...s.ov, designR: undefined } }).designR} l="설계비" u="%" sm hint="자동" /><Field {...{ s, put, end }} k="supervR" base={calc({ ...s, ov: { ...s.ov, supervR: undefined } }).supervR} l="감리비" u="%" sm hint="자동" /><Field {...{ s, put, end }} k="cont" l="예비비" u="%" sm /><Field {...{ s, put, end }} k="pm" l="사업관리·부대비" u="%" sm /></div></details></>,
-    a: ({ c }) => <>공사비는 <B>{eok(c.con)}</B>이고, 지상 연면적으로 나누면 {py(c.con / (c.gfa || 1))}입니다.</>, l: ({ c }) => eok(c.con) },
+    a: ({ s, c }) => modeOf(s) === 'pub' ? <>공사비는 <B>{eok(c.con)}</B>입니다. 전체 연면적 {f(c.tot)}㎡(지하 {f(c.tot - c.gfa)}㎡ 포함)에 단가를 곱한 값입니다.</> : <>공사비는 <B>{eok(c.con)}</B>이고, 지상 연면적으로 나누면 {py(c.con / (c.gfa || 1))}입니다.</>, l: ({ c }) => eok(c.con) },
   { s: 3, k: '부담금', h: '내야 할 부담금을 확인하세요', p: '규모와 용도로 의무 항목을 골라 금액까지 넣었습니다. 그대로 두거나, 필요한 것만 고치세요.', hot: 'chg',
     b: x => <Charges {...x} />, a: ({ s, c }) => { const z = c.charges.find(x => x.on && !x.val); return z ? { bad: `${z.nm} 금액을 넣어 주세요.` } : modeOf(s) === 'pub' ? <>부담금은 모두 <B>{eok(c.chg)}</B>입니다. 취득세는 비과세로 보았습니다.</> : <>부담금과 건물 취득세는 모두 <B>{eok(c.chg)}</B>입니다. 토지 취득세는 토지비에 넣었습니다.</>; }, l: ({ c }) => eok(c.chg) },
   { s: 4, m: 'dev', k: '분양·임대', h: '팔 건가요, 임대할 건가요?', p: '용도마다 고르고 값을 넣으세요. 모두 전용면적 기준이고, 상가는 1층 단가입니다.', hot: 'rev',

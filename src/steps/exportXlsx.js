@@ -1,3 +1,4 @@
+import { ciNote } from './levy.js';
 import { csNote } from './price.js';
 import ExcelJS from 'exceljs';
 import { U, calc, val, zoneOf, farOf, parkPer, supervTable, designTable, transCut, sum, SALE_IN, LIM } from './engine.js';
@@ -60,7 +61,7 @@ export async function build(s) {
   if (sh) { list([['자체자금', 'eq', '%'], ['주택도시기금', 'fundR', '%'], ['기금 금리', 'fundI', '%'], ['공사채 금리', 'bondI', '%'], ['수수료', 'fee', '%'], ['보조금', 'grant', '만원/세대'], ['할인율', 'dr', '%']]); inp('평균 금리', 'rate', F('IF({eq}<100,(MIN({fundR},100-{eq})*{fundI}+(100-{eq}-MIN({fundR},100-{eq}))*{bondI})/(100-{eq}),0)', c.rate0), '%', '기금과 공사채의 평균'); }
   if (pub) { list([['국비·시도비', 'grant', '%'], ['할인율', 'dr', '%']]); inp('자체예산', 'eq', 100, '%', '대출 없음'); inp('대출 금리', 'rate', 0, '%', '쓰지 않음'); inp('대출 수수료', 'fee', 0, '%', '쓰지 않음'); }
   r++; grp('세금'); [['토지 취득세', 'tax.land'], ['건물 취득세', 'tax.build'], ['건물 과표 비율', 'tax.baseB'], ['건물 재산세율', 'tax.holdB'], ['토지 과표 비율', 'tax.baseL'], ['토지 재산세율', 'tax.holdL']].forEach(([n, k]) => inp(n, k, v(k), '%'));
-  r++; grp('부담금'); [['하수도 단가', 'sewer', '원/㎥'], ['상수도 단가', 'water', '원/㎡'], ['광역교통 표준건축비', 'stdHouse', '원/㎡'], ['광역교통 부과율', 'transR', '%'], ['광역교통 경감', 'transCut', '%'], ['학교용지 요율', 'schoolR', '%'], ['과밀·미술작품 표준건축비', 'stdCrowd', '원/㎡'], ['과밀 업무·복합 기준면적', 'crowdMinO', '㎡'], ['과밀 판매 기준면적', 'crowdMinS', '㎡'], ['과밀 기초공제', 'crowdFree', '㎡'], ['과밀 기준면적까지', 'crowdLo', '%'], ['과밀 기준면적 초과', 'crowdR', '%'], ['미술작품 공동주택', 'artH', '%'], ['미술작품 비주거 2만㎡까지', 'artN', '%'], ['미술작품 비주거 초과', 'artN2', '%'], ['미술작품 국가·지자체', 'artP', '%'], ['지역난방', 'heat', '원/㎡'], ['도시가스', 'gas', '원/㎡']].forEach(([n, k, u]) => inp(n, 'chg.' + k, k === 'transCut' ? transCut(s) : v('chg.' + k), u));
+  r++; grp('부담금'); [['하수도 단가', 'sewer', '원/㎥'], ['상수도 단가', 'water', '원/㎡'], ['광역교통 표준건축비', 'stdHouse', '원/㎡'], ['광역교통 부과율', 'transR', '%'], ['광역교통 경감', 'transCut', '%'], ['학교용지 요율', 'schoolR', '%'], ['과밀·미술작품 표준건축비', 'stdCrowd', '원/㎡'], ['과밀 업무·복합 기준면적', 'crowdMinO', '㎡'], ['과밀 판매 기준면적', 'crowdMinS', '㎡'], ['과밀 기초공제', 'crowdFree', '㎡'], ['과밀 기준면적까지', 'crowdLo', '%'], ['과밀 기준면적 초과', 'crowdR', '%'], ['미술작품 공동주택', 'artH', '%'], ['미술작품 비주거 2만㎡까지', 'artN', '%'], ['미술작품 비주거 초과', 'artN2', '%'], ['미술작품 국가·지자체', 'artP', '%'], ['지역난방', 'heat', '원/㎡'], ['도시가스', 'gas', '원/㎡']].forEach(([n, k, u]) => inp(n, 'chg.' + k, k === 'transCut' ? transCut(s) : v('chg.' + k), u, ciNote(s, 'chg.' + k) || ''));
   // 요율표
   ['공사비(억원)', '설계(%)', '공사비(억원)', '감리(%)'].forEach((t, i) => { const e = put(S1, 'FGHI'[i] + 4, t, { b: 1, al: 'center' }); e.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFEFEB' } }; });
   const dt = designTable(s), st = supervTable(s), t0 = 5;

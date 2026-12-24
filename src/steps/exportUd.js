@@ -1,4 +1,5 @@
 // 도시개발사업의 산식 연동 엑셀. 붉은 글씨가 입력값이고 나머지는 산식이다. 금액은 만원, 면적은 ㎡.
+import { ciNote } from './levy.js';
 import { csNote } from './price.js';
 import ExcelJS from 'exceljs';
 import { U, calc, val, sum, verdict, SALE_IN } from './engine.js';
@@ -22,7 +23,7 @@ export async function buildUd(s) {
   grp('구역'); inp('구역 면적', 'area', s.area, '㎡'); inp(rp ? '조성 전 땅값' : '토지 매입 단가', 'landP', s.land, '만원/㎡'); if (rp) { row(S1, r++, ['토지 확보', WAY.rep, '', '사업비는 체비지로 충당']); inp('시행자가 사들이는 땅', 'ownR', Hd.own * 100, '구역 %'); inp('무상귀속되는 기존 공공용지', 'oldR', Hd.old * 100, '구역 %'); inp('시행 이윤', 'repM', v('repM'), '사업비 %'); } inp('세대당 인구', 'pph', v('pph'), '명'); inp('공원·녹지 1인당', 'grn1', c.rule[1], '㎡', '도시공원법 시행규칙 별표 2'); inp('공원·녹지 비율', 'grn2', c.rule[2], '%', '두 기준 가운데 큰 쪽'); inp('노외주차장 비율', 'lotpk', v('lotpk'), '%', '서울시 주차장 조례 제17조');
   r++; grp('조성비'); [['조성공사비', 'dev', '만원/㎡'], ['조사·설계·관리', 'soft', '조성비 %'], ['예비비', 'cont', '%'], ['보상 부대비·이주대책', 'comp', '토지비 %'], ['구역 밖 시설 등', 'extra', '만원'], ['토지 취득세', 'tax.land', '%']].forEach(([n, k, u]) => inp(n, k, v(k), u));
   r++; grp('건축비'); U.forEach((n, u) => inp(`${n} 공사비`, 'cu' + u, v('cu.' + u), '만원/㎡', csNote(s, [u]) || '')); [['지하 공사비', 'cb', '만원/㎡'], ['1대당 지하면적', 'car', '㎡'], ['사업관리·부대비', 'pm', '%'], ['분양 경비', 'sell', '%'], ['매각·분양률', 'sr', '%']].forEach(([n, k, u]) => inp(n, k, v(k), u)); U.forEach((n, u) => inp(`${n} 전용률`, 'eff' + u, v('eff.' + u), '%'));
-  r++; grp('광역교통시설부담금과 개발부담금'); inp('표준개발비', 'stdDev', v('stdDev'), '원/㎡'); inp('부과율', 'tR', c.tR, '%'); inp('경감률', 'tCut', c.tCut, '%'); inp('개발부담금 부담률', 'levyR', v('levy'), '%');
+  r++; grp('광역교통시설부담금과 개발부담금'); inp('표준개발비', 'stdDev', v('stdDev'), '원/㎡', ciNote(s, 'stdDev') || ''); inp('부과율', 'tR', c.tR, '%'); inp('경감률', 'tCut', c.tCut, '%'); inp('개발부담금 부담률', 'levyR', v('levy'), '%');
   r++; grp('일정·자금'); inp('구역 지정·보상', 'pre', c.pre * 3, '개월', '3개월 단위'); inp('조성공사', 'monD', c.n1 * 3, '개월'); inp('건축공사', 'mon', c.n2 * 3, '개월', '직접 개발하는 용지가 없으면 0'); [['자기자본 비율', 'eq', '%'], ['금리', 'rate', '%'], ['수수료', 'fee', '%'], ['할인율', 'dr', '%'], ...(pub ? [] : [['목표 이익률', 'goal', '%']])].forEach(([n, k, u]) => inp(n, k, v(k), u));
   [['T0a', 'ROUND({pre}/3,0)', c.pre], ['N1', 'MAX(1,ROUND({monD}/3,0))', c.n1], ['T1', '{T0a}+{N1}', c.T1], ['N2', 'ROUND({mon}/3,0)', c.n2], ['T0', '{T1}+{N2}', c.T0]].forEach(([k, q, x], i) => { row(S1, r, [['보상까지(분기)', '조성 기간(분기)', '조성 준공(분기)', '건축 기간(분기)', '끝나는 시점(분기)'][i], [F(q, x), { key: k }], '분기', '']); r++; });
 
