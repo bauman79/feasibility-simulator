@@ -1,10 +1,11 @@
 // 단계별 화면의 계산. 화면과 무관한 순수 함수만 둔다. 금액 단위는 만원, 면적은 ㎡, 기간은 분기.
 import { kindOf, modeOf } from './kinds.js';
+import { udCalc } from './ud.js';
 export const U = ['주거', '상가', '업무', '숙박', '공공시설'];
 export const sum = a => a.reduce((s, x) => s + x, 0);
 const at = (o, k) => k.split('.').reduce((x, p) => x?.[p], o);
 // 기준값. 공공은 시설별 기준, 사업 방식별 기준, 공통 기준 순서로 찾는다.
-export const stdOf = (s, k) => { const m = modeOf(s); return (m === 'pub' ? at(s.std.fac[s.kind], k) : undefined) ?? (m === 'dev' ? undefined : at(s.std[m], k)) ?? at(s.std, k); };
+export const stdOf = (s, k) => { const m = modeOf(s); return (m === 'pub' ? at(s.std.fac[s.kind], k) : undefined) ?? (m === 'dev' ? undefined : at(s.std[m], k)) ?? (m === 'udp' ? at(s.std.ud, k) : undefined) ?? at(s.std, k); };
 // 프로젝트에서 직접 고친 값이 있으면 그 값, 없으면 기준값.
 export const val = (s, k) => s.ov[k] ?? stdOf(s, k);
 export const zoneOf = s => s.std.zones[s.zone];
@@ -70,6 +71,7 @@ export const CHARGES = [
 export const SALE_IN = [0.1, 0.6, 0.3];                  // 계약금·중도금·잔금
 
 export function calc(s, m = {}) {
+  if (s.ud && ['ud', 'udp'].includes(modeOf(s))) return udCalc(s, m);
   const v = k => val(s, k), std = s.std, md = modeOf(s), sh = md === 'sh', pub = md === 'pub', hs = sh ? shares(s) : [1, 0, 0, 0], P = m.price ?? 1, L = m.land ?? 1, K = m.con ?? 1;
   // 면적
   const rows = (s.fl || autoFloors(s)).map(r => {
@@ -169,7 +171,7 @@ export function solve(s, k, goal, lo, hi) {
   return (lo + hi) / 2;
 }
 // 민간은 이익률, 공공은 현재가치로 판정한다. 공공에서 B/C 0.9 이상 1 미만이면 보완 검토로 본다.
-export const verdict = (s, c) => c.md !== 'dev' ? (c.npv >= 0 && c.pvC > 0 ? 'good' : c.bc >= 0.9 ? 'maybe' : 'hard') : c.mg < 0 ? 'hard' : c.mg >= val(s, 'goal') && c.npv >= 0 ? 'good' : 'maybe';
+export const verdict = (s, c) => !['dev', 'ud'].includes(c.md) ? (c.npv >= 0 && c.pvC > 0 ? 'good' : c.bc >= 0.9 ? 'maybe' : 'hard') : c.mg < 0 ? 'hard' : c.mg >= val(s, 'goal') && c.npv >= 0 ? 'good' : 'maybe';
 // 분기 현금흐름을 해마다 묶는다.
 export const yearly = c => { const o = []; for (const x of c.flow) { const y = Math.floor(x.t / 4), a = o[y] ||= { y, inn: 0, out: 0, net: 0 }; a.inn += x.inn; a.out += x.out; a.net += x.net; } let k = 0; for (const a of o) a.cum = k += a.net; return o; };
 // IRR이 없을 때 화면에 적을 말. net: 사업 전체, ecf: 자기자본

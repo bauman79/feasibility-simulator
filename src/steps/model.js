@@ -1,7 +1,8 @@
 // 기준값과 프로젝트의 모양. 기준은 여기 한 곳에만 두고, 사용자가 고친 값만 따로 저장한다.
 import { KIND, FAC, kindOf } from './kinds.js';
+import { newUd, cleanUd } from './ud.js';
 const LAW = 'https://www.law.go.kr/';
-export const CHECKED = '2026-12-23';
+export const CHECKED = '2026-12-24';
 export const DEF = {
   zones: {
     e1: { nm: '제1종전용주거', far: 100, bcr: 50 }, e2: { nm: '제2종전용주거', far: 120, bcr: 40 },
@@ -38,6 +39,14 @@ export const DEF = {
     vac: 3, opex: 0, maint: 0.5, grow: 3, growY: 2, growC: 3, hold: 40, landRes: 100, landUp: 3.1, gdp: 3.1,
     eq: 10, fundR: 60, fundI: 2.3, bondI: 3.09, fee: 0, grant: 0, dr: 4.5, tax: { holdB: 0, holdL: 0 },
   },
+  // 도시개발사업. grn: 구역 면적(㎡)부터, 1인당 공원·녹지(㎡), 구역 면적 비율(%)
+  ud: {
+    pph: 2.2, grn: [[10000, 3, 5], [300000, 6, 9], [1000000, 9, 12]], lotpk: 0.6, com1: 2.5, com2: 500, com3: 2, hm3: 65, hs85: 60, rentA: 25, rentB: 20,
+    comp: 5, dev: 33, soft: 8, extra: 0, stdDev: 334100, transM: 30, transL: 15, levy: 20,
+    lp: { apt: 330, mix: 480, house: 330, com: 700, off: 420, ind: 300, edu: 200, pub: 0 }, spR: 520, sp: [860, 1400, 800, 1100, 0], rp: [2, 3.6, 2.2, 3.5, 0],
+    cu: [260, 230, 260, 330, 380], cb: 160, pre: 24, monD: 24, mon: 30, eq: 10,
+  },
+  udp: { eq: 20, rate: 3.09, fee: 0, dr: 4.5, tax: { land: 0 } },
   // 공공건축(박물관·도서관 등) 공통
   pub: { cont: 10, pm: 3, eq: 100, rate: 0, fee: 0, sell: 0, grow: 1, growY: 1, growC: 2, hold: 30, landRes: 100, res: 10, dr: 4.5, grant: 0, tax: { land: 0, build: 0, holdB: 0, holdL: 0 } },
   // 시설별: 용적률, 공사비(만원/㎡), 연 이용객(명/㎡), 입장료·부대수입·편익(원/명), 대관·임대수입과 운영비(만원/㎡·년)
@@ -126,9 +135,28 @@ GROUPS.push(
   { t: '공공건축 분석', m: ['pub'], st: 'ok', ...PRE, note: '사회적 할인율 4.5%(제50조), 운영 30년(제49조), 예비비 10%, 토지 잔존가치를 반영하는 원칙(제36조)입니다.', items: [['pub.dr', '사회적 할인율', '%'], ['pub.hold', '운영 기간', '년'], ['pub.cont', '예비비', '%'], ['pub.landRes', '토지 잔존가치', '%']] },
   { t: '공공건축 가정', m: ['pub'], st: 'asm', note: '건물 잔존가치는 내용연수가 운영 기간보다 길 때만 넣습니다. 취득세와 재산세는 국가·지자체 비과세로 보고 0으로 두었습니다.', items: [['cb', '지하 공사비', '만원/㎡'], ['pub.res', '건물 잔존가치', '공사비 %'], ['pub.pm', '사업관리·부대비', '%'], ['pub.grow', '이용객 증가율', '%/년'], ['pub.growC', '운영비 증가율', '%/년'], ['pub.grant', '국비·시도비', '%'], ['pre', '인허가·준비', '개월']] },
 );
+// 도시개발사업(민간 ud, 공공 udp)
+const UD = ['ud', 'udp'], WORK = { src: '도시개발업무지침(국토교통부훈령 제1992호, 2026. 10. 1. 시행)', url: LAW + '행정규칙/도시개발업무지침' }, HOUSING = LAW + '법령/주택건설기준등에관한규정';
+for (const g of GROUPS) if (['용적률·건폐율', '용적률·건폐율 (관리·농림)', '법정 주차', '설계비 요율 (제2종)', '감리비 요율 (제2종)', '취득세', '과밀부담금', '학교용지부담금', '미술작품', '상하수도·난방·가스', '면적'].includes(g.t)) g.m = [...g.m, ...UD];
+GROUPS.push(
+  { t: '공원·녹지 확보', m: UD, st: 'ok', src: '도시공원 및 녹지 등에 관한 법률 시행규칙 별표 2', url: LAW + '법령/도시공원및녹지등에관한법률시행규칙', note: '도시개발법의 개발계획에 쓰는 기준입니다. 1인당 면적과 구역 면적 비율 가운데 큰 쪽을 확보해야 합니다.', items: ['1만~30만㎡', '30만~100만㎡', '100만㎡ 이상'].flatMap((n, i) => [[`ud.grn.${i}.1`, `${n} 1인당`, '㎡'], [`ud.grn.${i}.2`, `${n} 비율`, '%']]) },
+  { t: '세대당 인구', m: UD, st: 'ok', src: '국가데이터처 인구총조사 평균 가구원수(2025년)', url: 'https://www.index.go.kr/unify/idx-info.do?idxCd=4229', note: '전국 평균입니다. 지방자치단체가 정한 계획 가구원수가 있으면 그 값을 쓰세요.', items: [['ud.pph', '세대당 인구', '명']] },
+  { t: '노외주차장', m: UD, st: 'ok', src: '서울특별시 주차장 설치 및 관리 조례 제17조', url: LAW + '자치법규/서울특별시주차장설치및관리조례', note: '도시개발사업은 부지면적의 0.6% 이상입니다. 교통영향평가 대상이면 평가 결과를 따릅니다. 다른 시·군은 그곳 조례로 바꾸세요.', items: [['ud.lotpk', '구역 면적 대비', '%']] },
+  { t: '주택 규모와 임대주택용지', m: UD, st: 'ok', ...WORK, note: '10만㎡ 이상이면 공동주택용지의 60% 이상을 85㎡ 이하 주택에 씁니다. 임대는 수도권·광역시의 공공 시행이거나 민간 100만㎡ 이상이면 25%, 그 밖은 20%이고 지정권자가 5%p 안에서 조정합니다.', items: [['ud.hs85', '85㎡ 이하 주택용지', '%'], ['ud.rentA', '임대주택용지(수도권 공공 등)', '%'], ['ud.rentB', '임대주택용지(그 밖)', '%']] },
+  { t: '주민공동시설', m: UD, st: 'ok', src: '주택건설기준 등에 관한 규정 제55조의2', url: HOUSING, note: '100세대부터 적용합니다. 지방자치단체가 4분의 1 안에서 조정할 수 있습니다.', items: [['ud.com1', '1,000세대 미만 세대당', '㎡'], ['ud.com2', '1,000세대 이상 기본', '㎡'], ['ud.com3', '1,000세대 이상 세대당', '㎡']] },
+  { t: '공동주택 주차 면적표', m: UD, st: 'chk', src: '주택건설기준 등에 관한 규정 제27조', url: HOUSING, note: '전용면적당 대수표는 그림이라 현행 값을 직접 확인하지 못했습니다. 세대당 대수와 견주어 큰 쪽을 씁니다.', items: [['park.hm2', '85㎡ 이하 1대당', '㎡'], ['ud.hm3', '85㎡ 초과 1대당', '㎡'], ['car', '1대당 지하면적', '㎡']] },
+  { t: '광역교통시설부담금 (도시개발)', m: UD, st: 'ok', src: '광역교통법 제11조의3, 표준개발비 고시(제2024-192호)', url: LAW + '법령/대도시권광역교통관리에관한특별법', note: '표준개발비 × 부과율 × 개발면적 × 용적률÷200입니다. 도시지역은 50% 줄이고, 국가·지자체가 시행하면 75%까지 줄어드니 경감률을 바꾸세요. 구역에서 냈으면 용지별 건축에서는 다시 내지 않습니다.', items: [['ud.stdDev', '표준개발비', '원/㎡'], ['ud.transM', '부과율(수도권)', '%'], ['ud.transL', '부과율(그 밖)', '%'], ['chg.transCut', '도시지역 경감', '%']] },
+  { t: '개발부담금', m: UD, st: 'chk', src: '개발이익 환수에 관한 법률 제13조', url: LAW + '법령/개발이익환수에관한법률', note: '부담률은 20% 또는 25%입니다. 도시개발사업의 분류와 최소 면적은 별표를 확인하세요. 여기서는 조성 이익에 부담률을 곱해 어림합니다.', items: [['ud.levy', '부담률', '%']] },
+  { t: '조성비', m: UD, st: 'asm', note: '조성비 33만원/㎡는 공개된 구역 평균 단가를 찾지 못해 광역교통 표준개발비(33.4만원/㎡)에 맞춘 처음 값입니다. 토공, 기반시설, 연약지반에 따라 크게 달라지니 설계 견적으로 바꾸세요.', items: [['ud.dev', '조성공사비(구역 면적당)', '만원/㎡'], ['ud.soft', '조사·설계·관리', '조성비 %'], ['ud.comp', '보상 부대비·이주대책', '토지비 %'], ['ud.extra', '구역 밖 기반시설·부담금', '만원'], ['cont', '예비비', '%']] },
+  { t: '용지 공급가격', m: UD, st: 'asm', note: '감정가 수준의 가정입니다. 공공청사·복지용지와 공공이 공급하는 임대주택용지는 조성원가를 넘지 않게 자동으로 넣고, 공공이 시행하면 학교용지는 무상입니다(학교용지법 제4조).', items: [['apt', '공동주택'], ['mix', '주상복합'], ['house', '단독주택'], ['com', '상업'], ['off', '업무'], ['ind', '도시지원시설'], ['edu', '학교(민간 시행)']].map(([k, n]) => [`ud.lp.${k}`, n, '만원/㎡']) },
+  { t: '용지별 분양가·임대료', m: UD, st: 'asm', note: '모두 전용면적 기준입니다. 상가 단가는 1층 기준이고 다른 층은 비율로 낮춥니다. 임대주택은 준공 때 공공에 넘기는 값입니다.', items: [...['주거', '상가', '업무', '숙박'].flatMap((n, u) => [[`ud.sp.${u}`, `${n} 분양가`, '만원/㎡'], [`ud.rp.${u}`, `${n} 월 임대료`, '만원/㎡']]), ['ud.spR', '임대주택 인수가', '만원/㎡'], ['sr', '분양률', '%'], ['sell', '분양 경비', '%'], ['cap', '환원율(Cap Rate)', '%'], ['vac', '공실률', '%'], ['opex', '운영비', '%']] },
+  { t: '용지별 공사비', m: UD, st: 'asm', items: [...['주거', '상가', '업무', '숙박', '공공시설'].map((n, u) => [`ud.cu.${u}`, n, '만원/㎡']), ['ud.cb', '지하', '만원/㎡'], ['pm', '사업관리·부대비', '%']] },
+  { t: '일정·자금·판정 (민간 도시개발)', m: ['ud'], st: 'asm', items: [['ud.pre', '구역 지정·보상', '개월'], ['ud.monD', '조성공사', '개월'], ['ud.mon', '건축공사', '개월'], ['ud.eq', '자기자본 비율', '%'], ['rate', '대출 금리', '%'], ['fee', '대출 수수료', '%'], ['dr', '할인율', '%'], ['goal', '목표 이익률', '%']] },
+  { t: '일정·자금·판정 (공공 도시개발)', m: ['udp'], st: 'asm', note: '할인율은 예비타당성조사 지침의 4.5%, 금리는 SH 공사채 발행 금리를 처음 값으로 넣었습니다. 토지 취득세는 비과세로 두었으니 시행자에 따라 바꾸세요.', items: [['ud.pre', '구역 지정·보상', '개월'], ['ud.monD', '조성공사', '개월'], ['ud.mon', '건축공사', '개월'], ['udp.eq', '자체자금', '%'], ['udp.rate', '차입 금리', '%'], ['udp.dr', '할인율', '%'], ['udp.tax.land', '토지 취득세', '%']] },
+);
 export const groupsFor = s => {
-  const k = kindOf(s), pub = k.m === 'pub', use = n => (pub ? !/^(주거|상가|업무|숙박|공동주택|비주거)/.test(n) : !/^(공공시설|국가)/.test(n));
-  return GROUPS.filter(g => g.m.includes(k.m) && (!g.k || KIND[g.k] === k) && (!g.on || g.on(k))).map(g => (g.items ? { ...g, items: g.items.filter(x => use(x[1])) } : g)).filter(g => !g.items || g.items.length);
+  const k = kindOf(s), pub = k.m === 'pub', ud = UD.includes(k.m), use = n => ud ? !/^국가/.test(n) : (pub ? !/^(주거|상가|업무|숙박|공동주택|비주거)/.test(n) : !/^(공공시설|국가)/.test(n));
+  return GROUPS.filter(g => g.m.includes(k.m) && (!g.k || KIND[g.k] === k) && (!g.on || g.on(k))).map(g => (g.items ? { ...g, items: g.items.filter(x => use(x[1]) && !(ud && ['unit', 'footR'].includes(x[0]))) } : g)).filter(g => !g.items || g.items.length);
 };
 export const ST = { ok: '원문 확인', ref: '보도로 확인', chk: '확인 필요', asm: '사업 가정' };
 
@@ -137,14 +165,15 @@ export const getAt = (o, k) => k.split('.').reduce((x, p) => x?.[p], o);
 export function putAt(o, k, v) { const p = k.split('.'), l = p.pop(), t = p.reduce((x, i) => x?.[i], o); if (t && l in t && typeof t[l] === 'number') t[l] = v; return o; }
 // my: 사용자가 고친 기준 { 'cu.0': 300 }
 export const makeStd = (my = {}) => Object.entries(my).reduce((o, [k, v]) => (Number.isFinite(v) ? putAt(o, k, v) : o), copy(DEF));
-export const blank = my => ({ v: 2, kind: '', nm: '', area: 0, land: 0, zone: 'zj', far: null, w: [60, 15, 25, 0, 0], sm: [1, 1, 0, 0, 0], ht: [30, 40, 30, 0], real: 0, fl: null, fp: {}, ov: {}, ch: {}, ex: false, std: makeStd(my) });
-export const example = (my, kind = 'mix') => { const { w, sm, ex } = KIND[kind]; return { ...blank(my), kind, w: [...w], sm: [...sm], ...ex, ex: true }; };
+const hasUd = k => UD.includes(KIND[k]?.m);
+export const blank = my => ({ v: 2, kind: '', nm: '', area: 0, land: 0, zone: 'zj', far: null, w: [60, 15, 25, 0, 0], sm: [1, 1, 0, 0, 0], ht: [30, 40, 30, 0], real: 0, fl: null, fp: {}, ov: {}, ch: {}, ud: null, ex: false, std: makeStd(my) });
+export const example = (my, kind = 'mix') => { const { w, sm, ex, own } = KIND[kind]; return { ...blank(my), kind, w: [...w], sm: [...sm], ...ex, ud: hasUd(kind) ? newUd(own) : null, ex: true }; };
 // 유형을 바꾸면 땅은 그대로 두고, 유형마다 다른 값은 그 유형의 기준으로 다시 시작한다.
 export function setKind(x, kind) {
   if (x.kind === kind) return x;
-  const { w, sm } = KIND[kind];
+  const { w, sm, own } = KIND[kind];
   if (x.ex) return Object.assign(x, example({}, kind), { std: x.std });
-  return Object.assign(x, { kind, w: [...w], sm: [...sm], ht: [30, 40, 30, 0], real: 0, far: null, fl: null, fp: {}, ov: {}, ch: {} });
+  return Object.assign(x, { kind, w: [...w], sm: [...sm], ht: [30, 40, 30, 0], real: 0, far: null, fl: null, fp: {}, ov: {}, ch: {}, ud: hasUd(kind) ? newUd(own) : null });
 }
 
 const num = (x, d = 0) => (Number.isFinite(x) && x >= 0 ? Math.min(x, 1e9) : d);
@@ -154,13 +183,13 @@ const flat = o => Object.fromEntries(Object.entries(o && typeof o === 'object' ?
 // 저장본과 파일은 모양이 어긋날 수 있으니 읽을 때마다 바로잡는다. 프로젝트가 아니면 null.
 export function clean(x) {
   if (!x || typeof x !== 'object' || !Array.isArray(x.w) || !Array.isArray(x.sm)) return null;
-  const b = blank();
+  const b = blank(), std = merge(DEF, x.std);
   return {
     ...b, kind: Object.hasOwn(KIND, x.kind) ? x.kind : x.kind === '' ? '' : 'mix', nm: String(x.nm ?? '').slice(0, 60), area: num(x.area), land: num(x.land), zone: Object.hasOwn(DEF.zones, x.zone) ? x.zone : b.zone, far: Number.isFinite(x.far) ? num(x.far) : null,
     w: nums(x.w, b.w), sm: x.sm.slice(0, 5).map(v => (v ? 1 : 0)).concat(0, 0, 0, 0, 0).slice(0, 5),
     ht: nums(x.ht, b.ht), real: x.real ? 1 : 0,
     fl: Array.isArray(x.fl) ? x.fl.slice(0, 200).map(r => ({ f: Math.max(-10, Math.min(120, Math.round(r?.f) || 1)), u: [0, 1, 2, 3, 4].includes(r?.u) ? r.u : 0, g: num(r?.g) })) : null,
-    fp: flat(x.fp), ov: flat(x.ov), ex: !!x.ex, std: merge(DEF, x.std),
+    fp: flat(x.fp), ov: flat(x.ov), ex: !!x.ex, std, ud: hasUd(x.kind) ? cleanUd(x.ud, DEF.zones, KIND[x.kind].own) : null,
     ch: Object.fromEntries(Object.entries(x.ch && typeof x.ch === 'object' ? x.ch : {}).map(([k, v]) => [k, { ...(typeof v?.on === 'boolean' ? { on: v.on } : {}), ...(Number.isFinite(v?.amt) ? { amt: num(v.amt) } : {}) }])),
   };
 }

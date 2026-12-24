@@ -1,4 +1,4 @@
-// 사업 유형. m: 계산 방식(dev 민간 개발 · sh 공공주택 재무성 · pub 공공건축 경제성), us: 먼저 보여 줄 용도, w: 처음 용도 비율, sm: 분양 1 임대 0
+// 사업 유형. m: 계산 방식(dev 민간 개발 · ud 민간 도시개발 · udp 공공 도시개발 · sh 공공주택 재무성 · pub 공공건축 경제성), us: 먼저 보여 줄 용도, w: 처음 용도 비율, sm: 분양 1 임대 0
 // 용도 번호: 0 주거 · 1 상가 · 2 업무 · 3 숙박 · 4 공공시설
 export const KIND = {
   apt: { own: 'pri', nm: '공동주택', d: '아파트와 단지 상가', m: 'dev', us: [0, 1], w: [92, 8, 0, 0, 0], sm: [1, 1, 0, 0, 0], ex: { nm: '예시 공동주택', area: 6000, land: 1200, zone: 'z3' } },
@@ -6,7 +6,9 @@ export const KIND = {
   off: { own: 'pri', nm: '업무시설', d: '사옥, 임대 오피스', m: 'dev', us: [2, 1], w: [0, 15, 85, 0, 0], sm: [1, 0, 0, 0, 0], ex: { nm: '예시 업무시설', area: 1500, land: 1500, zone: 'cg' } },
   shop: { own: 'pri', nm: '상업시설', d: '근린생활시설, 판매시설', m: 'dev', us: [1, 2], w: [0, 100, 0, 0, 0], sm: [1, 0, 0, 0, 0], ex: { nm: '예시 상업시설', area: 800, land: 1000, zone: 'zj' } },
   hotel: { own: 'pri', nm: '숙박시설', d: '호텔, 생활숙박', m: 'dev', us: [3, 1], w: [0, 10, 0, 90, 0], sm: [1, 0, 0, 0, 0], ex: { nm: '예시 숙박시설', area: 1500, land: 1500, zone: 'cg' } },
+  dist: { own: 'pri', nm: '도시개발사업', d: '토지이용계획부터 용지별 사업성까지', m: 'ud', us: [0, 1, 2], w: [100, 0, 0, 0, 0], sm: [1, 1, 1, 1, 0], ex: { nm: '예시 도시개발구역', area: 120000, land: 100, zone: 'gn' } },
   sh: { own: 'pub', nm: '공동주택(SH 재무성분석)', d: '공공분양·공공임대·장기전세', m: 'sh', us: [0, 1], w: [96, 4, 0, 0, 0], sm: [1, 0, 0, 0, 0], ex: { nm: '예시 공공주택', area: 10000, land: 700, zone: 'z3' } },
+  distG: { own: 'pub', nm: '도시개발사업', d: '용지 매각과 공공주택을 함께 검토', m: 'udp', us: [0, 1, 2], w: [100, 0, 0, 0, 0], sm: [1, 1, 1, 1, 0], ex: { nm: '예시 공공 도시개발구역', area: 120000, land: 100, zone: 'gn' } },
   museum: { own: 'pub', nm: '박물관', m: 'pub', ex: { nm: '예시 박물관', area: 8000, land: 0, zone: 'z2' } },
   exhibit: { own: 'pub', nm: '전시관', m: 'pub', ex: { nm: '예시 전시관', area: 6000, land: 0, zone: 'z2' } },
   library: { own: 'pub', nm: '도서관', m: 'pub', ex: { nm: '예시 도서관', area: 4500, land: 0, zone: 'z2' } },

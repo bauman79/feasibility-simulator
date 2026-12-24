@@ -2,6 +2,8 @@ import ExcelJS from 'exceljs';
 import { U, calc, val, zoneOf, farOf, parkPer, supervTable, designTable, transCut, sum, SALE_IN, LIM } from './engine.js';
 import { HT, OWN, kindOf } from './kinds.js';
 import { floorNm } from './fmt.js';
+import { isUd } from './ud.js';
+import { buildUd } from './exportUd.js';
 
 // 산식 연동 엑셀. 셀마다 이름을 붙이고 산식의 {이름}을 실제 주소로 바꾼다.
 // 붉은 글씨는 고쳐도 되는 입력값이고, 나머지는 산식이다. 금액은 만원.
@@ -9,6 +11,7 @@ const FONT = '맑은 고딕', W = '#,##0', P2 = '#,##0.00', LINE = { style: 'thi
 // 이 유형에서 쓰지 않는 이름은 0으로 채운다.
 const ZERO = /^((gfa|bs|ex|sm|sale)[0-4]|mgmt|maintK|maintC)$/, VD = { sh: ['재무성 있음', '재무성 부족'], pub: ['경제성 있음', '경제성 부족'] };
 export async function build(s) {
+  if (isUd(s)) return buildUd(s);
   const c = calc(s), md = c.md, dev = md === 'dev', sh = md === 'sh', pub = md === 'pub', us = [0, 1, 2, 3, 4].filter(u => c.allU[u] > 0 || (dev && u < 4)), v = k => val(s, k), wb = new ExcelJS.Workbook(), R = {}, late = [];
   wb.calcProperties.fullCalcOnLoad = true;
   const sheet = (n, w) => { const x = wb.addWorksheet(n, { views: [{ showGridLines: false }], pageSetup: { paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } }); x.columns = w.map(width => ({ width })); return x; };

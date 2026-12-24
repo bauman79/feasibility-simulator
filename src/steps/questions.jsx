@@ -6,8 +6,10 @@ import { isOver } from './tables.js';
 import { useState } from 'react';
 import { f, eok, floorNm } from './fmt.js';
 import { NumIn, Field, Chips } from './ui.jsx';
+import { UD_STEPS, udQs } from './udQuestions.jsx';
+import { isUd } from './ud.js';
 
-export const stepNames = s => ['유형', '대지', '규모', '공사비', modeOf(s) === 'pub' ? '운영' : '수입', '자금', '결과'];
+export const stepNames = s => (isUd(s) ? UD_STEPS : ['유형', '대지', '규모', '공사비', modeOf(s) === 'pub' ? '운영' : '수입', '자금', '결과']);
 const PRE = [['주거 위주', [85, 15, 0, 0, 0]], ['주거+업무', [60, 15, 25, 0, 0]], ['업무 위주', [0, 20, 80, 0, 0]], ['숙박 복합', [0, 20, 20, 60, 0]]];
 const LV = [[0.9, '절감'], [1, '보통'], [1.15, '고급']];
 const py = x => `평당 ${f(x * 3.3058)}만원`, B = ({ children }) => <strong>{children}</strong>;
@@ -68,10 +70,10 @@ const HP = [['임대 위주', [0, 60, 40, 0]], ['분양+임대', [30, 40, 30, 0]
 // m: 이 질문이 나오는 사업 방식. 없으면 모두.
 const ALL = [
   { s: 0, k: '사업 유형', h: '어떤 사업을 검토하나요?', p: '유형에 맞는 질문과 기준이 이어서 나옵니다.', hot: 'bld',
-    b: x => <Kinds {...x} />, a: ({ s }) => (!s.kind ? { bad: '사업 유형을 골라 주세요.' } : <>{({ dev: <>분양·임대 수입과 총사업비를 비교해 <B>이익률</B>과 NPV를 봅니다.</>, sh: <>운영 {f(val(s, 'hold'))}년의 현금흐름으로 <B>NPV와 IRR</B>을 봅니다. 값마다 출처는 기준 화면에 있습니다.</>, pub: <>이용자 편익과 운영비를 {f(val(s, 'hold'))}년 동안 비교해 <B>B/C</B>를 봅니다.</> })[modeOf(s)]} 유형을 바꾸면 땅 정보만 남고 나머지는 새 기준으로 시작합니다.</>), l: ({ s }) => (s.kind ? `${OWN[kindOf(s).own]} ${kindOf(s).nm}` : '고르지 않음') },
+    b: x => <Kinds {...x} />, a: ({ s }) => (!s.kind ? { bad: '사업 유형을 골라 주세요.' } : <>{({ dev: <>분양·임대 수입과 총사업비를 비교해 <B>이익률</B>과 NPV를 봅니다.</>, sh: <>운영 {f(val(s, 'hold'))}년의 현금흐름으로 <B>NPV와 IRR</B>을 봅니다. 값마다 출처는 기준 화면에 있습니다.</>, ud: <>토지이용계획에서 용지별 규모와 사업성까지 이어서 정하고 <B>이익률</B>과 NPV를 봅니다.</>, udp: <>용지 매각과 직접 개발을 모아 <B>NPV와 IRR</B>을 봅니다.</>, pub: <>이용자 편익과 운영비를 {f(val(s, 'hold'))}년 동안 비교해 <B>B/C</B>를 봅니다.</> })[modeOf(s)]} 유형을 바꾸면 땅 정보만 남고 나머지는 새 기준으로 시작합니다.</>), l: ({ s }) => (s.kind ? `${OWN[kindOf(s).own]} ${kindOf(s).nm}` : '고르지 않음') },
   { s: 1, k: '프로젝트', h: '어떤 땅을 검토하나요?', p: '이름과 대지면적만 있으면 시작할 수 있습니다.', hot: 'site',
-    b: ({ s, up, end }) => <><div className="f"><label htmlFor="nm">프로젝트명</label><div className="box"><input id="nm" maxLength={60} autoComplete="off" style={{ fontSize: 21 }} value={s.nm} onChange={e => up(x => { x.nm = e.target.value; }, 'nm')} onBlur={end} /></div></div><div className="f"><label htmlFor="ar">대지면적</label><div className="box"><NumIn id="ar" value={s.area} on={v => up(x => { x.area = v || 0; }, 'area')} end={end} /><span>㎡</span></div></div></>,
-    a: ({ s }) => (s.area ? <>약 <B>{f(s.area / 3.3058)}평</B>입니다.</> : { bad: '대지면적을 넣어 주세요.' }), l: ({ s }) => f(s.area) + '㎡' },
+    b: ({ s, up, end }) => <><div className="f"><label htmlFor="nm">프로젝트명</label><div className="box"><input id="nm" maxLength={60} autoComplete="off" style={{ fontSize: 21 }} value={s.nm} onChange={e => up(x => { x.nm = e.target.value; }, 'nm')} onBlur={end} /></div></div><div className="f"><label htmlFor="ar">{s.ud ? '구역 면적' : '대지면적'}</label><div className="box"><NumIn id="ar" value={s.area} on={v => up(x => { x.area = v || 0; }, 'area')} end={end} /><span>㎡</span></div></div></>,
+    a: ({ s }) => (s.area ? <>약 <B>{f(s.area / 3.3058)}평</B>입니다.</> : { bad: s.ud ? '구역 면적을 넣어 주세요.' : '대지면적을 넣어 주세요.' }), l: ({ s }) => f(s.area) + '㎡' },
   { s: 1, k: '용도지역', h: '용도지역은 무엇인가요?', p: ({ s }) => (ZONES[4][2].includes(s.zone) ? '용적률과 건폐율의 상한을 정합니다. 서울에 없는 지역이라 시행령의 최대한도를 넣었습니다. 시·군 조례를 확인하세요.' : '용적률과 건폐율의 상한을 정합니다. 서울시 도시계획 조례 값입니다.'), hot: 'site',
     b: ({ s, up }) => { const g = ZONES.findIndex(z => z[2].includes(s.zone)), set = v => up(x => { x.zone = v; x.far = null; }); return <><div className="lb">갈래</div><Chips list={ZONES.map(([n], i) => [i, n])} cur={g} on={i => { if (i !== g) set(ZONES[i][1]); }} /><div className="lb">{ZONES[g][0]}지역</div><Chips list={ZONES[g][2].map(k => [k, s.std.zones[k].nm])} cur={s.zone} on={set} /></>; },
     a: ({ s }) => <>용적률 <B>{f(zoneOf(s).far)}%</B>, 건폐율 <B>{f(zoneOf(s).bcr)}%</B>까지 지을 수 있습니다. 지을 수 있는 용도와 높이는 지역마다 다르니 따로 확인하세요.</>, l: ({ s }) => zoneOf(s).nm },
@@ -145,5 +147,6 @@ const ALL = [
   { s: 6, k: '결과', hot: 'gap' },
 ];
 const LISTS = Object.fromEntries(['dev', 'sh', 'pub'].map(m => [m, ALL.filter(q => !q.m || q.m.split(' ').includes(m))]));
-export const qs = s => LISTS[modeOf(s)];
+const by = k => ALL.find(q => q.k === k), COMMON = { kind: ALL[0], site: by('프로젝트'), zone: by('용도지역'), charge: by('부담금'), result: ALL.at(-1) };
+export const qs = s => (isUd(s) ? udQs(s, COMMON) : LISTS[modeOf(s)]);
 

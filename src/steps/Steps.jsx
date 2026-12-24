@@ -35,7 +35,7 @@ function reduce(st, a) {
 function Pic({ s, c, hot }) {
   const ref = useRef(null), [z, setZ] = useState([0, 0]);
   useEffect(() => { const o = new ResizeObserver(([e]) => setZ([e.contentRect.width, e.contentRect.height])); o.observe(ref.current); return () => o.disconnect(); }, []);
-  return <svg ref={ref} role="img" aria-label="건물 용도 구성과 비용·수입 비교" dangerouslySetInnerHTML={{ __html: z[0] ? picture(s, c, hot, z[0], z[1]) : '' }} />;
+  return <svg ref={ref} role="img" aria-label={s.ud ? "토지이용계획과 비용·수입 비교" : "건물 용도 구성과 비용·수입 비교"} dangerouslySetInnerHTML={{ __html: z[0] ? picture(s, c, hot, z[0], z[1]) : '' }} />;
 }
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 let sid = 0;                                              // 열어 둔 프로젝트를 구분하는 번호
@@ -60,7 +60,7 @@ export default function Steps() {
   const [st, send] = useReducer(reduce, null, start), { cur, past } = st, { s, alts, id } = cur;
   const [q0, setQ] = useState(() => { const n = read(KEY)?.q; return Number.isInteger(n) ? Math.min(qs(s).length - 1, Math.max(0, n)) : 0; }), [seen, setSeen] = useState(() => Math.min(qs(s).length - 1, read(KEY)?.seen || q0));
   const [view, setView] = useState('ask'), [dlg, setDlg] = useState(false), [msg, setMsg] = useState(''), [busy, setBusy] = useState(''), [by, setBy] = useState(() => String(read(BY, ''))), [user, setUser] = useState(null), [my, setMy] = useState(() => read(STD, {})), [saved, setSaved] = useState(null);
-  const h1 = useRef(null), file = useRef(null), saving = useRef(false), c = useMemo(() => calc(s), [s]), Q = qs(s), LAST = Q.length - 1, q = Math.min(q0, LAST), o = Q[q], dev = c.md === 'dev';
+  const h1 = useRef(null), file = useRef(null), saving = useRef(false), c = useMemo(() => calc(s), [s]), Q = qs(s), LAST = Q.length - 1, q = Math.min(q0, LAST), o = Q[q], dev = c.md === 'dev' || c.md === 'ud';
   useEffect(() => onUser(u => { setUser(u); setSaved(null); }), []);
   useEffect(() => { write(KEY, { ...pack(cur), id: cur.id, q, seen }); }, [cur, q, seen]);
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(''), 5000); return () => clearTimeout(t); }, [msg]);
@@ -89,7 +89,7 @@ export default function Steps() {
   const pdf = async () => { setBusy('pdf'); try { const m = await import('./exportPdf.js'); download(new Blob([await m.build(s, alts, { by: by.trim() })], { type: 'application/pdf' }), m.reportName(s)); setMsg('사업성 검토 보고서를 PDF로 저장했습니다.'); } catch (e) { setMsg('보고서를 만들지 못했습니다. ' + e.message); } setBusy(''); };
   const toFile = () => { download(new Blob([JSON.stringify(pack(cur))], { type: 'application/json' }), fileNm(s) + '.fs'); setMsg('내려받기 폴더에 프로젝트 파일을 저장했습니다.'); }, pick = () => file.current.click();
   const login = async () => { try { await signIn(); } catch (e) { if (!/popup-closed|cancelled/.test(e.code || '')) setMsg('로그인하지 못했습니다. ' + e.message); } };
-  const x = { s, c, up, put, end }, ans = q < LAST ? o.a(x) : null, bad = ans?.bad, dirty = !saved || saved.s !== s || saved.alts !== alts;
+  const x = { s, c, up, put, end, jump: k => go(Math.max(0, Q.findIndex(y => y.id === k))) }, ans = q < LAST ? o.a(x) : null, bad = ans?.bad, dirty = !saved || saved.s !== s || saved.alts !== alts;
 
   return <>
     <header><div className="ttl"><b>{s.nm || '이름 없는 프로젝트'}</b><button type="button" className={s.ex ? 'new' : ''} onClick={fresh}>새로 시작하기</button></div>
@@ -99,15 +99,15 @@ export default function Steps() {
     {view === 'std' ? <Standards {...{ s, setStd, end }} reset={resetStd} edited={Object.keys(my).length > 0 || JSON.stringify(s.std) !== JSON.stringify(DEF)} back={() => go(q)} /> : <>
       <nav aria-label="단계">{stepNames(s).map((n, k) => <button type="button" key={n} className={k === o.s ? 'now' : k < o.s ? 'past' : ''} aria-current={k === o.s ? 'step' : undefined} onClick={() => go(Q.findIndex(y => y.s === k))}>{n}</button>)}</nav>
       <main><div>
-        {q === LAST ? <form onSubmit={e => e.preventDefault()}><h1 ref={h1} tabIndex={-1} className={c.mg < 0 || !s.area ? 'no' : ''}>{headline(s, c)}</h1><p className="help" style={{ fontSize: 17, color: 'var(--ink)' }}>{s.area ? why(s, c) : '첫 질문으로 돌아가 대지면적을 넣으면 결과를 볼 수 있습니다.'}</p><div className="go end"><button type="button" onClick={() => go(s.area ? q - 1 : 0)}>이전</button><button type="button" disabled={!!busy || !s.area} onClick={excel}>{busy === 'xls' ? '만드는 중' : '엑셀로 내보내기'}</button><button type="button" className="n" disabled={!!busy || !s.area} onClick={pdf}>{busy === 'pdf' ? '만드는 중' : '보고서 PDF 저장'}</button></div>
+        {q === LAST ? <form onSubmit={e => e.preventDefault()}><h1 ref={h1} tabIndex={-1} className={c.mg < 0 || !s.area ? 'no' : ''}>{headline(s, c)}</h1><p className="help" style={{ fontSize: 17, color: 'var(--ink)' }}>{s.area ? why(s, c) : `첫 질문으로 돌아가 ${s.ud ? '구역 면적' : '대지면적'}을 넣으면 결과를 볼 수 있습니다.`}</p><div className="go end"><button type="button" onClick={() => go(s.area ? q - 1 : 0)}>이전</button><button type="button" disabled={!!busy || !s.area} onClick={excel}>{busy === 'xls' ? '만드는 중' : '엑셀로 내보내기'}</button><button type="button" className="n" disabled={!!busy || !s.area} onClick={pdf}>{busy === 'pdf' ? '만드는 중' : '보고서 PDF 저장'}</button></div>
           {s.area > 0 && <label className="by"><span>보고서에 넣을 작성 기관(선택)</span><input type="text" maxLength={40} value={by} onChange={e => { setBy(e.target.value); write(BY, e.target.value); }} /></label>}</form>
           : <form onSubmit={e => { e.preventDefault(); go(q + 1); }}><h1 ref={h1} tabIndex={-1}>{o.h}</h1><p className="help">{typeof o.p === 'function' ? o.p(x) : o.p}</p><div key={q}>{o.b(x)}</div>
             <div className={'ans' + (bad ? ' bad' : '')} aria-live="polite"><p>{bad || ans}</p>{ans?.fix && <div className="chips"><button type="button" onClick={ans.fix[1]}>{ans.fix[0]}</button></div>}</div>
             <div className="go">{q > 0 && <button type="button" onClick={() => go(q - 1)}>이전</button>}<button className="n" disabled={!s.kind}>{q === LAST - 1 ? '결과 보기' : '다음'}</button></div></form>}
-        {q < LAST && (q > 0 || seen > 0) && <section id="log"><h2>지금까지 답한 것</h2>{Q.slice(0, LAST).map((y, k) => k <= seen && k !== q && <button type="button" key={y.k} onClick={() => go(k)}><span>{y.k}</span><b>{y.l(x)}</b><i>고치기</i></button>)}</section>}
+        {q < LAST && (q > 0 || seen > 0) && <section id="log"><h2>지금까지 답한 것</h2>{Q.slice(0, LAST).map((y, k) => k <= seen && k !== q && <button type="button" key={y.id ?? y.k} onClick={() => go(k)}><span>{y.k}</span><b>{y.l(x)}</b><i>고치기</i></button>)}</section>}
       </div>
       <div className="pic"><Pic s={s} c={c} hot={o.hot} /><div className="key" aria-live="polite">{[['판정', s.area ? (dev ? VERDICT : { good: '충족', maybe: '보완 필요', hard: '부족' })[verdict(s, c)] : '입력 전', c.mg < 0], dev ? ['이익률', pct(c.mg), c.mg < 0] : ['NPV', eok(c.npv), c.npv < 0], ['B/C', f(c.bc, 2), c.bc < 1], ['IRR(연)', c.irr == null ? noIrr(c) : pct(c.irr), c.irr == null || c.irr < 0]].map(([n, v, b]) => <div key={n}><span>{n}</span><b className={b ? 'no' : ''}>{v}</b></div>)}</div>
-        {s.ex && <p className="note">예시 값입니다. 위의 새로 시작하기를 누르면 내 프로젝트를 처음부터 입력합니다.</p>}</div></main>
+        {o.side && <div className="sd">{o.side(x)}</div>}{s.ex && <p className="note">예시 값입니다. 위의 새로 시작하기를 누르면 내 프로젝트를 처음부터 입력합니다.</p>}</div></main>
       {q === LAST && s.area > 0 && <Result {...{ s, c, alts, keep, go, excel, pdf, busy, toFile }} open={i => { send({ fn: d => ({ ...d, s: copy(d.alts[i].s) }) }); setMsg(`${alts[i].n}을 열었습니다. 되돌리기로 돌아갈 수 있습니다.`); }} del={i => send({ fn: d => ({ ...d, alts: d.alts.filter((_, j) => j !== i) }) })} />}
     </>}
     {dlg && <Projects {...{ user }} onPick={() => { setDlg(false); pick(); }} curId={id} say={setMsg} close={() => setDlg(false)} forget={pid => { if (pid === id) { send({ id: null, sid: cur.sid }); setSaved(null); } }} onOpen={load} onNew={fresh} onExample={() => load({ s: example(my, s.kind || 'mix'), alts: [] }, null)} onExport={toFile} />}

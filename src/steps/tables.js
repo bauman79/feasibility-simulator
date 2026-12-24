@@ -2,10 +2,18 @@
 import { U, calc, solve, val, zoneOf, verdict, sum, noIrr } from './engine.js';
 import { HT, OWN, kindOf, modeOf } from './kinds.js';
 import { f, eok, pct } from './fmt.js';
+import { HOW, METRO, lotNm, udLegal } from './ud.js';
 
-export const isOver = (s, c) => c.far > zoneOf(s).far + 0.05;
+export const isOver = (s, c) => !c.lots && c.far > zoneOf(s).far + 0.05;
 export const VERDICT = { good: '사업 가능', maybe: '조건부', hard: '어려움' };
+function whyUd(s, c) {
+  const g = val(s, 'goal'), pri = c.md === 'ud', t = pri ? g : 0, big = [['토지비', c.land + c.tax + c.comp], ['조성비', c.devC], ['건축공사비', c.con]].sort((a, b) => b[1] - a[1])[0], p = solve(s, 'price', t, 0.1, 6), l = s.land ? solve(s, 'land', t, 0, 6) : null, bad = udLegal(s, c).filter(r => r.st === 'bad').map(r => r.nm);
+  const w = '분양가와 용지 매각가', h = `${f(c.units)}세대를 넣고 총사업비 ${eok(c.cost)} 가운데 ${big[0]}가 ${f(big[1] / (c.cost || 1) * 100)}%입니다. 조성사업에서 ${eok(c.gain1)}, 건축사업에서 ${eok(c.gain2)}이 남습니다. `;
+  const e = verdict(s, c) === 'good' ? (p ? `${w}가 ${f((1 - p) * 100, 1)}% 떨어져도 기준을 지킵니다.` : '') : pri && c.mg >= g ? `이익률은 목표를 넘지만 NPV가 ${eok(c.npv)}입니다. 기간을 줄이거나 초기 투입을 낮춰야 합니다.` : `기준에 닿으려면 ${p ? `${w}를 ${f((p - 1) * 100, 1)}% 올리` : '수입을 크게 늘리'}${l ? `거나, 토지를 ${f(s.land * l)}만원/㎡에 사야` : '고 비용도 줄여야'} 합니다.`;
+  return (s.land ? '' : '토지 매입 단가를 넣지 않아 땅값을 뺀 결과입니다. ') + h + e + (bad.length ? ` 법정 기준에 못 미치는 항목이 있습니다: ${bad.join(', ')}.` : '');
+}
 export function why(s, c) {
+  if (c.lots) return whyUd(s, c);
   const g = val(s, 'goal'), v = verdict(s, c), big = [['토지비', c.land + c.tax], ['공사비', c.con]].sort((a, b) => b[1] - a[1])[0];
   if (c.md !== 'dev') {
     const pub = c.md === 'pub', z = solve(s, pub ? 'vis' : 'price', 0, 0, 20), y = solve(s, 'con', 0, 0, 6);
@@ -19,9 +27,11 @@ export function why(s, c) {
   if (c.mg >= g) return head + `이익률은 목표를 넘지만, 할인율 ${f(val(s, 'dr'), 1)}%로 보면 NPV가 ${eok(c.npv)}입니다. 기간을 줄이거나 초기 투입을 낮춰야 합니다.`;
   return head + `목표에 닿으려면 ${p ? `분양가와 임대료를 ${f((p - 1) * 100, 1)}% 올리` : '수입을 크게 늘리'}${l && s.land ? `거나, 토지를 ${f(s.land * l)}만원/㎡에 사야` : '고 비용도 줄여야'} 합니다.`;
 }
-export const headline = (s, c) => (!s.area ? '대지면적을 먼저 넣어 주세요' : isOver(s, c) ? '용적률이 상한을 넘었습니다'   : c.md === 'pub' ? { good: '경제성이 있습니다. B/C가 1을 넘습니다', maybe: '보완이 필요합니다. B/C가 1에 조금 못 미칩니다', hard: '경제성이 부족합니다. 편익이 비용보다 작습니다' }[verdict(s, c)] : c.md === 'sh' ? { good: '재무성이 있습니다. NPV가 0을 넘습니다', maybe: '보완이 필요합니다. NPV가 조금 모자랍니다', hard: '재무성이 부족합니다. 수입이 비용보다 작습니다' }[verdict(s, c)]
+export const headline = (s, c) => (!s.area ? `${s.ud ? '구역 면적' : '대지면적'}을 먼저 넣어 주세요` : isOver(s, c) ? '용적률이 상한을 넘었습니다'   : c.md === 'pub' ? { good: '경제성이 있습니다. B/C가 1을 넘습니다', maybe: '보완이 필요합니다. B/C가 1에 조금 못 미칩니다', hard: '경제성이 부족합니다. 편익이 비용보다 작습니다' }[verdict(s, c)] : ['sh', 'udp'].includes(c.md) ? { good: '재무성이 있습니다. NPV가 0을 넘습니다', maybe: '보완이 필요합니다. NPV가 조금 모자랍니다', hard: '재무성이 부족합니다. 수입이 비용보다 작습니다' }[verdict(s, c)]
   : { good: '사업 가능. 목표 이익률을 넘습니다', maybe: '조건부. 이익은 나지만 기준에 못 미칩니다', hard: '어려움. 지금 조건에서는 손해입니다' }[verdict(s, c)]);
+const UDS = s => [['분양가·매각가 10% 하락', { price: 0.9 }], ['용지 매각가 10% 하락', { lot: 0.9 }], ['조성비 20% 상승', { dev: 1.2 }], ['건축공사비 10% 상승', { con: 1.1 }], ['매각·분양률 10%p 하락', { sr: val(s, 'sr') - 10 }], ['토지비 10% 상승', { land: 1.1 }], ['금리 2%p 상승', { rate: 2 }], ['공사 6개월씩 지연', { mon: 6 }]];
 export const SENS = s => ({
+  ud: UDS(s), udp: UDS(s),
   dev: [['분양가·임대료 10% 하락', { price: 0.9 }], ['공사비 10% 상승', { con: 1.1 }], ['분양률 10%p 하락', { sr: val(s, 'sr') - 10 }], ['토지비 10% 상승', { land: 1.1 }], ['금리 2%p 상승', { rate: 2 }], ['공사 6개월 지연', { mon: 6 }]],
   sh: [['시세·임대료 10% 하락', { price: 0.9 }], ['공사비 10% 상승', { con: 1.1 }], ['토지비 10% 상승', { land: 1.1 }], ['공실률 5%p 상승', { vac: 5 }], ['할인율 1%p 상승', { dr: 1 }], ['공사 6개월 지연', { mon: 6 }]],
   pub: [['이용객 20% 감소', { vis: 0.8 }], ['편익 단가 20% 하락', { ben: 0.8 }], ['공사비 10% 상승', { con: 1.1 }], ['운영비 10% 상승', { op: 1.1 }], ['할인율 1%p 상승', { dr: 1 }], ['공사 6개월 지연', { mon: 6 }]],
@@ -29,9 +39,21 @@ export const SENS = s => ({
 export const NOIS = [0.8, 0.9, 1, 1.1, 1.2], CAPS = [-1, -0.5, 0, 0.5, 1];
 const pos = (n, x, d) => x > 0.5 && [n, eok(x), d];
 // 핵심 지표: 이름, 값, 음수면 붉게
-export const kpis = (s, c) => { const md = c.md, pub = md === 'pub'; return (pub ? [['B/C', f(c.bc, 2), c.bc - 1], ['NPV', eok(c.npv), c.npv], ['경제적 IRR(연)', (c.irr == null ? noIrr(c) : pct(c.irr)), c.irr ?? -1], ['재무 NPV', eok(c.npvF), c.npvF], ['연 운영수지', eok(c.noi), c.noi], ['총사업비', eok(c.cost), 0]] : md === 'sh' ? [['NPV', eok(c.npv), c.npv], ['수익성지수(B/C)', f(c.bc, 2), c.bc - 1], ['IRR(연)', (c.irr == null ? noIrr(c) : pct(c.irr)), c.irr ?? -1], ['자기자본 수익률(연)', (c.eirr == null ? noIrr(c, 'ecf') : pct(c.eirr)), c.eirr ?? -1], ['회수 시점', c.payback == null ? '회수 못 함' : f(c.payback, 0) + '년', c.payback == null ? -1 : 0], ['총사업비', eok(c.cost), 0]] : [['이익', eok(c.profit), c.profit], ['이익률', pct(c.mg), c.mg], ['B/C', f(c.bc, 2), c.bc - 1], ['NPV', eok(c.npv), c.npv], ['IRR(연)', (c.irr == null ? noIrr(c) : pct(c.irr)), c.irr ?? -1], ['자기자본 수익률(연)', (c.eirr == null ? noIrr(c, 'ecf') : pct(c.eirr)), c.eirr ?? -1]]); };
+export const kpis = (s, c) => { const md = c.md, pub = md === 'pub'; return (pub ? [['B/C', f(c.bc, 2), c.bc - 1], ['NPV', eok(c.npv), c.npv], ['경제적 IRR(연)', (c.irr == null ? noIrr(c) : pct(c.irr)), c.irr ?? -1], ['재무 NPV', eok(c.npvF), c.npvF], ['연 운영수지', eok(c.noi), c.noi], ['총사업비', eok(c.cost), 0]] : ['sh', 'udp'].includes(md) ? [['NPV', eok(c.npv), c.npv], ['수익성지수(B/C)', f(c.bc, 2), c.bc - 1], ['IRR(연)', (c.irr == null ? noIrr(c) : pct(c.irr)), c.irr ?? -1], ['자기자본 수익률(연)', (c.eirr == null ? noIrr(c, 'ecf') : pct(c.eirr)), c.eirr ?? -1], ['회수 시점', c.payback == null ? '회수 못 함' : f(c.payback, 0) + '년', c.payback == null ? -1 : 0], ['총사업비', eok(c.cost), 0]] : [['이익', eok(c.profit), c.profit], ['이익률', pct(c.mg), c.mg], ['B/C', f(c.bc, 2), c.bc - 1], ['NPV', eok(c.npv), c.npv], ['IRR(연)', (c.irr == null ? noIrr(c) : pct(c.irr)), c.irr ?? -1], ['자기자본 수익률(연)', (c.eirr == null ? noIrr(c, 'ecf') : pct(c.eirr)), c.eirr ?? -1]]); };
 // 최종 결과표의 묶음. rows: [항목, 값, 덧붙임]
+function udSheets(s, c) {
+  const inf = c.inf, A = s.area, ha = x => f(x) + '㎡', p1 = r => f(r, 1) + '%';
+  return [
+    { cap: '구역 개요', rows: [['사업 유형', `${OWN[kindOf(s).own]} ${kindOf(s).nm}`], ['구역 면적', ha(A), METRO[s.ud.metro]], ['지금 용도지역', zoneOf(s).nm], ['세대수', f(c.units) + '세대', c.rent > 0 ? `임대 ${f(c.rent)}` : ''], ['인구', f(c.pop) + '명'], ['지상 연면적', ha(c.gfa)], ['끝날 때까지', f(c.T0 * 3) + '개월']] },
+    { cap: '토지이용계획', rows: [['도로', ha(A * inf.road / 100), p1(inf.road)], ['공원·녹지', ha(c.parkArea), p1(inf.park)], ['노외주차장', ha(A * inf.pk / 100), p1(inf.pk)], inf.etc > 0 && ['그 밖의 시설', ha(A * inf.etc / 100), p1(inf.etc)], ...c.lots.map(x => [lotNm(x.l), ha(x.A), `${p1(x.l.r)}, ${HOW[x.how]}`])], tot: ['합계', p1(inf.sum + sum(c.lots.map(x => x.l.r)))] },
+    { cap: '수입', rows: [...c.lots.filter(x => x.landIn > 0).map(x => [`${lotNm(x.l)} 매각`, eok(x.landIn)]), ...c.lots.filter(x => x.b?.sale > 0).map(x => [`${lotNm(x.l)} 분양`, eok(x.b.sale)]), pos('임대 자산가치', c.value)], tot: ['합계', eok(c.all)] },
+    { cap: '총사업비', rows: [['토지비', eok(c.land)], ['취득세·보상 부대비', eok(c.tax + c.comp)], ['조성공사비', eok(c.devC)], ['조성 설계·관리·예비비', eok(c.soft + c.cont1 + c.extra)], pos('건축공사비', c.con), pos('건축 설계·감리·관리·예비비', c.cost2 - c.con - c.sell - c.chg2), ...c.charges.filter(x => x.on && x.val > 0).map(x => [x.nm, eok(x.val)]), pos('분양 경비', c.sell), ['금융비용', eok(c.fin)]], tot: ['합계', eok(c.cost)] },
+    { cap: '사업별 이익', rows: [['조성사업', eok(c.gain1), `조성원가 ${f(c.real)}만원/㎡`], ['건축사업', eok(c.gain2)]], tot: ['합계', eok(c.gain)] },
+    { cap: '자금', rows: [[c.md === 'udp' ? '자체자금' : '자기자본', eok(c.own)], ['최대 대출', eok(c.peak)], ['회수 시점', c.payback == null ? '회수 못 함' : f(c.payback, 1) + '년']] },
+  ];
+}
 export function sheets(s, c) {
+  if (c.lots) return udSheets(s, c);
   const md = c.md, base = md === 'dev', pub = md === 'pub', v0 = c.pvp, B = pub ? '편익' : '수입', dev = base && s.sm.some((m, u) => !m && c.allU[u]);
   return [
     { cap: '사업 개요', rows: [['사업 유형', `${OWN[kindOf(s).own]} ${kindOf(s).nm}`], ['대지면적', f(s.area) + '㎡'], ['용도지역', zoneOf(s).nm], ['용적률', `${f(c.far)}%`, `상한 ${f(zoneOf(s).far)}%`], ['지상 연면적', f(c.gfa) + '㎡'], ['지하 연면적', f(c.bs + c.ug) + '㎡'], c.units > 0 && ['세대수', f(c.units) + '세대'], ...(md === 'sh' ? HT.map((n, i) => s.ht[i] > 0.5 && [n, f(c.units * c.hs[i]) + '세대']) : []), pub && ['연 이용객', f(c.visits) + '명'], ['주차', `${f(c.cars)}대`, `법정 ${f(c.legal)}대`], ['준공까지', f(c.T0 * 3) + '개월']] },
@@ -45,9 +67,19 @@ export function sheets(s, c) {
   ].filter(Boolean);
 }
 // 조건이 나빠질 때의 이익(민간) 또는 NPV(공공). 나쁜 순서
-export const sens = (s, c) => SENS(s).filter(([n]) => c.sale || !n.startsWith('분양률')).map(([n, m]) => [n, calc(s, m).profit]).sort((a, b) => a[1] - b[1]);
+export const sens = (s, c) => SENS(s).filter(([n]) => (c.lots ? (c.con || !n.startsWith('건축')) && (c.landIn || !n.startsWith('용지')) : c.sale || !n.startsWith('분양률'))).map(([n, m]) => [n, calc(s, m).profit]).sort((a, b) => a[1] - b[1]);
 // 다른 조건은 그대로 두고 하나만 바꿀 때의 한계값: [항목, 지금, [손익분기, 목표]]
 export function limits(s, c) {
+  if (c.lots) {
+    const goals = c.md === 'ud' ? [0, val(s, 'goal')] : [0], big = c.lots.reduce((a, x) => (x.A > (a?.A ?? -1) ? x : a), null), id = big?.l.id, go = k => (id ? k + id : 'lu'), H = sum(c.lots.filter(x => ['apt', 'mix', 'house'].includes(x.l.t)).map(x => x.l.r));
+    // 끝값에서도 넘으면 '여유', 못 미치면 '불가'
+    const one = (n, k, lo, hi, now, show, to) => [n, now, goals.map(z => { const r = solve(s, k, z, lo, hi); return r == null ? (calc(s, { [k]: lo }).mg >= z && calc(s, { [k]: hi }).mg >= z ? '제한 없음' : '이것만으로는 불가') : show(r); }), to], pc = z => (z >= 1 ? '+' : '') + f((z - 1) * 100, 1) + '%';
+    return [
+      one('분양가와 용지 매각가', 'price', 0.1, 6, '기준', pc, go('b')), c.landIn > 0 && one('용지 매각 단가만', 'lot', 0.01, 6, '기준', pc, 'b' + (c.lots.find(x => x.landIn > 0)?.l.id)),
+      s.land > 0 && one('토지 매입 단가(만원/㎡)', 'land', 0, 6, f(s.land), z => f(s.land * z), 'land'), one('조성공사비(만원/㎡)', 'dev', 0, 10, f(val(s, 'dev')), z => f(val(s, 'dev') * z), 'dev'), c.con > 0 && one('건축공사비', 'con', 0, 6, eok(c.con), z => eok(c.con * z), 'con'),
+      c.con > 0 && one('용지 평균 용적률', 'far', 0.1, 3, f(c.far) + '%', z => f(c.far * z) + '%', go('p')), H > 0 && one('주거용지 비율', 'res', 0.1, Math.max(1.01, sum(c.lots.map(x => x.l.r)) / H), f(H, 1) + '%', z => f(H * z, 1) + '%', 'lu'),
+    ].filter(Boolean);
+  }
   const base = c.md === 'dev', pub = c.md === 'pub';
   const lim = (n, k, lo, hi, now, show, none = '불가') => [n, now, (base ? [0, val(s, 'goal')] : [0]).map(z => { const r = solve(s, k, z, lo, hi); return r == null ? none : show(r); })];
   return [
